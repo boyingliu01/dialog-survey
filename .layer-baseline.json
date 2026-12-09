@@ -1,0 +1,658 @@
+{
+  "accepted": [
+    {
+      "file": "src/api/admin/analytics.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/api/admin/plans.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/api/admin/reports.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/api/admin/reports.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/template-content"
+    },
+    {
+      "file": "src/api/admin/shared.ts",
+      "from": "api",
+      "to": "repositories",
+      "imports": "src/repositories/interview-plan.repository"
+    },
+    {
+      "file": "src/api/admin/shared.ts",
+      "from": "api",
+      "to": "repositories",
+      "imports": "src/repositories/interview.repository"
+    },
+    {
+      "file": "src/api/admin/shared.ts",
+      "from": "api",
+      "to": "repositories",
+      "imports": "src/repositories/template.repository"
+    },
+    {
+      "file": "src/api/admin/shared.ts",
+      "from": "api",
+      "to": "services",
+      "imports": "src/services/analysis.service"
+    },
+    {
+      "file": "src/api/admin/shared.ts",
+      "from": "api",
+      "to": "services",
+      "imports": "src/services/analytics.service"
+    },
+    {
+      "file": "src/api/admin/shared.ts",
+      "from": "api",
+      "to": "services",
+      "imports": "src/services/export.service"
+    },
+    {
+      "file": "src/api/admin/shared.ts",
+      "from": "api",
+      "to": "services",
+      "imports": "src/services/interview-plan.service"
+    },
+    {
+      "file": "src/api/admin/shared.ts",
+      "from": "api",
+      "to": "services",
+      "imports": "src/services/template-dimension.service"
+    },
+    {
+      "file": "src/api/admin/templates.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/api/analysis.ts",
+      "from": "api",
+      "to": "services",
+      "imports": "src/services/analysis.service"
+    },
+    {
+      "file": "src/api/health.ts",
+      "from": "api",
+      "to": "integrations",
+      "imports": "src/integrations/llm/openai-compatible"
+    },
+    {
+      "file": "src/api/health.ts",
+      "from": "api",
+      "to": "repositories",
+      "imports": "src/repositories/database-health.repository"
+    },
+    {
+      "file": "src/api/health.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/app-version"
+    },
+    {
+      "file": "src/api/health.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/api/metrics.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/api/metrics.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/metrics"
+    },
+    {
+      "file": "src/api/plans.ts",
+      "from": "api",
+      "to": "integrations",
+      "imports": "src/integrations/dingtalk/client"
+    },
+    {
+      "file": "src/api/plans.ts",
+      "from": "api",
+      "to": "repositories",
+      "imports": "src/repositories/interview-plan.repository"
+    },
+    {
+      "file": "src/api/plans.ts",
+      "from": "api",
+      "to": "services",
+      "imports": "src/services/interview-plan.service"
+    },
+    {
+      "file": "src/api/plans.ts",
+      "from": "api",
+      "to": "services",
+      "imports": "src/services/member-verification.service"
+    },
+    {
+      "file": "src/api/plans.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/api/plans.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/api/templates.ts",
+      "from": "api",
+      "to": "repositories",
+      "imports": "src/repositories/template.repository"
+    },
+    {
+      "file": "src/api/templates.ts",
+      "from": "api",
+      "to": "services",
+      "imports": "src/services/template-dimension.service"
+    },
+    {
+      "file": "src/api/templates.ts",
+      "from": "api",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/core/graph.ts",
+      "from": "core",
+      "to": "services",
+      "imports": "src/services/analysis.service"
+    },
+    {
+      "file": "src/core/graph.ts",
+      "from": "core",
+      "to": "services",
+      "imports": "src/services/plan-completion.service"
+    },
+    {
+      "file": "src/core/graph.ts",
+      "from": "core",
+      "to": "utils",
+      "imports": "src/utils/db"
+    },
+    {
+      "file": "src/core/graph.ts",
+      "from": "core",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/core/graph.ts",
+      "from": "core",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/core/nodes/interviewing.ts",
+      "from": "core",
+      "to": "services",
+      "imports": "src/services/followup.service"
+    },
+    {
+      "file": "src/core/nodes/interviewing.ts",
+      "from": "core",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/core/nodes/interviewing.ts",
+      "from": "core",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/core/nodes/planning.ts",
+      "from": "core",
+      "to": "services",
+      "imports": "src/services/followup.service"
+    },
+    {
+      "file": "src/core/nodes/planning.ts",
+      "from": "core",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/core/nodes/template-utils.ts",
+      "from": "core",
+      "to": "repositories",
+      "imports": "src/repositories/template.repository"
+    },
+    {
+      "file": "src/core/nodes/template-utils.ts",
+      "from": "core",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/integrations/dingtalk/stream-client.ts",
+      "from": "integrations",
+      "to": "services",
+      "imports": "src/services/stream-message-utils"
+    },
+    {
+      "file": "src/integrations/dingtalk/stream-client.ts",
+      "from": "integrations",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/integrations/dingtalk/token-manager.ts",
+      "from": "integrations",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/integrations/llm/openai-compatible.ts",
+      "from": "integrations",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/integrations/llm/openai-compatible.ts",
+      "from": "integrations",
+      "to": "utils",
+      "imports": "src/utils/retry"
+    },
+    {
+      "file": "src/repositories/database-health.repository.ts",
+      "from": "repositories",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/repositories/database-health.repository.ts",
+      "from": "repositories",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/repositories/interview-plan.repository.ts",
+      "from": "repositories",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/repositories/interview-state-mapper.ts",
+      "from": "repositories",
+      "to": "core",
+      "imports": "src/core/types/index"
+    },
+    {
+      "file": "src/repositories/interview-state.repository.ts",
+      "from": "repositories",
+      "to": "core",
+      "imports": "src/core/types/index"
+    },
+    {
+      "file": "src/repositories/interview-state.repository.ts",
+      "from": "repositories",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/repositories/interview-state.repository.ts",
+      "from": "repositories",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/repositories/interview.repository.ts",
+      "from": "repositories",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/repositories/message.repository.ts",
+      "from": "repositories",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/repositories/template.repository.ts",
+      "from": "repositories",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/analysis.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/analysis.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/pii-anonymizer"
+    },
+    {
+      "file": "src/services/analysis.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/analysis.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/analysis.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/template-content"
+    },
+    {
+      "file": "src/services/analytics.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/analytics.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/audit-cleanup.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/audit-cleanup.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/dead-letter.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/dead-letter.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/export.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/export.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/export.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/template-content"
+    },
+    {
+      "file": "src/services/followup.service.ts",
+      "from": "services",
+      "to": "core",
+      "imports": "src/core/types/index"
+    },
+    {
+      "file": "src/services/followup.service.ts",
+      "from": "services",
+      "to": "integrations",
+      "imports": "src/integrations/llm/openai-compatible"
+    },
+    {
+      "file": "src/services/followup.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/followup.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/retry"
+    },
+    {
+      "file": "src/services/interview-plan-base.service.ts",
+      "from": "services",
+      "to": "repositories",
+      "imports": "src/repositories/status-counts"
+    },
+    {
+      "file": "src/services/interview-plan-base.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/interview-plan-base.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/interview-plan-members.service.ts",
+      "from": "services",
+      "to": "core",
+      "imports": "src/core/types/index"
+    },
+    {
+      "file": "src/services/interview-plan-members.service.ts",
+      "from": "services",
+      "to": "integrations",
+      "imports": "src/integrations/dingtalk/client"
+    },
+    {
+      "file": "src/services/interview-plan-members.service.ts",
+      "from": "services",
+      "to": "integrations",
+      "imports": "src/integrations/dingtalk/message-sender"
+    },
+    {
+      "file": "src/services/interview-plan-members.service.ts",
+      "from": "services",
+      "to": "integrations",
+      "imports": "src/integrations/dingtalk/stream-client"
+    },
+    {
+      "file": "src/services/interview-plan-members.service.ts",
+      "from": "services",
+      "to": "integrations",
+      "imports": "src/integrations/dingtalk/token-manager"
+    },
+    {
+      "file": "src/services/interview-plan-members.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/interview-plan-members.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/pii-anonymizer"
+    },
+    {
+      "file": "src/services/interview-plan-members.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/interview-plan-members.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/interview-plan-send.service.ts",
+      "from": "services",
+      "to": "integrations",
+      "imports": "src/integrations/dingtalk/message-sender"
+    },
+    {
+      "file": "src/services/interview-plan-send.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/interview-plan-send.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/llm-clustering.ts",
+      "from": "services",
+      "to": "integrations",
+      "imports": "src/integrations/llm/base"
+    },
+    {
+      "file": "src/services/member-verification.service.ts",
+      "from": "services",
+      "to": "integrations",
+      "imports": "src/integrations/dingtalk/client"
+    },
+    {
+      "file": "src/services/member-verification.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/member-verification.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/pii-anonymizer"
+    },
+    {
+      "file": "src/services/plan-completion.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/plan-completion.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/report.service.ts",
+      "from": "services",
+      "to": "integrations",
+      "imports": "src/integrations/llm/openai-compatible"
+    },
+    {
+      "file": "src/services/report.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/report.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/retry"
+    },
+    {
+      "file": "src/services/stream-message-utils.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/stream-message.service.ts",
+      "from": "services",
+      "to": "core",
+      "imports": "src/core/graph"
+    },
+    {
+      "file": "src/services/stream-message.service.ts",
+      "from": "services",
+      "to": "core",
+      "imports": "src/core/graph"
+    },
+    {
+      "file": "src/services/stream-message.service.ts",
+      "from": "services",
+      "to": "core",
+      "imports": "src/core/types/index"
+    },
+    {
+      "file": "src/services/stream-message.service.ts",
+      "from": "services",
+      "to": "repositories",
+      "imports": "src/repositories/interview-state.repository"
+    },
+    {
+      "file": "src/services/stream-message.service.ts",
+      "from": "services",
+      "to": "repositories",
+      "imports": "src/repositories/template.repository"
+    },
+    {
+      "file": "src/services/stream-message.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/logger"
+    },
+    {
+      "file": "src/services/stream-message.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/services/template-dimension.service.ts",
+      "from": "services",
+      "to": "utils",
+      "imports": "src/utils/prisma-client"
+    },
+    {
+      "file": "src/utils/prisma-client.ts",
+      "from": "utils",
+      "to": "generated",
+      "imports": "src/generated/prisma/client"
+    },
+    {
+      "file": "src/utils/startup-config-check.ts",
+      "from": "utils",
+      "to": "integrations",
+      "imports": "src/integrations/dingtalk/client"
+    }
+  ]
+}
