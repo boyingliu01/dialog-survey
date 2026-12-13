@@ -262,16 +262,33 @@ describe('runInterviewGraph', () => {
     });
   });
 
-  describe('diagnostics', () => {
-    it('logs a preview of the node result', async () => {
-      mockInterviewing.mockResolvedValue({ response: 'a'.repeat(120), shouldContinue: true });
+  describe('turn completion', () => {
+    // This replaced a test that asserted on the `[DIAG]` preview log. That log
+    // was leftover debugging from the v1.8.0 fix (it fired on every turn, at
+    // info level, dumping the routing state) and was removed on 2026-12-07.
+    // Pinning the diagnostic meant nothing once the diagnostic was gone, so it
+    // is replaced by the behaviour that branch actually carries: a turn whose
+    // node says `shouldContinue: false` must schedule the async analysis, and
+    // one that continues must not.
+    it('schedules analysis when the node stops the conversation', async () => {
+      mockInterviewing.mockResolvedValue({ response: 'done', shouldContinue: false });
 
-      await runInterviewGraph(state(), { userId: 'u1', content: 'hi' });
+      await runInterviewGraph(state(), { userId: 'u1', content: 'bye' });
+      await waitForCall(() => expect(mockAnalyze).toHaveBeenCalled());
 
-      expect(mockInfo).toHaveBeenCalledWith(
-        expect.stringContaining('interviewingNode result'),
-        expect.objectContaining({ responsePreview: 'a'.repeat(50) })
-      );
+      expect(mockAnalyze).toHaveBeenCalledWith('iv-1');
+    });
+
+    it('does not schedule analysis while the conversation continues', async () => {
+      mockInterviewing.mockResolvedValue({ response: 'next?', shouldContinue: true });
+
+      const result = await runInterviewGraph(state(), { userId: 'u1', content: 'hi' });
+
+      expect(result.response).toBe('next?');
+      // A negative assertion needs the positive path to have been exercised in
+      // the same suite, which the previous case does; otherwise this would pass
+      // simply because analysis was never wired up at all.
+      expect(mockAnalyze).not.toHaveBeenCalled();
     });
   });
 });

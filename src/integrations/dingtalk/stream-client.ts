@@ -71,8 +71,26 @@ async function postBatchSend(
   return {
     ok: response.ok,
     status: response.status,
-    data: (await response.json()) as BatchSendResponse,
+    data: await readBatchSendBody(response),
   };
+}
+
+/**
+ * Parse the batch-send body, degrading to `{}` rather than throwing.
+ *
+ * A non-2xx from a gateway is frequently HTML, not JSON, and `response.json()`
+ * then throws a SyntaxError that escapes `sendSingleChat` entirely — the caller
+ * gets a rejected promise instead of `{ success: false, error }`, which is the
+ * same defect already fixed in `message-sender.ts#postAsyncSend`. `{}` is the
+ * right degradation because `failureReason` already answers for a non-ok status
+ * with `HTTP <status>`, so no information is lost when the body is unreadable.
+ */
+async function readBatchSendBody(response: Response): Promise<BatchSendResponse> {
+  try {
+    return (await response.json()) as BatchSendResponse;
+  } catch {
+    return {} as BatchSendResponse;
+  }
 }
 
 /**

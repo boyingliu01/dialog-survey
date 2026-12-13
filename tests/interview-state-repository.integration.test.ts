@@ -294,6 +294,44 @@ describe('InterviewStateRepository (Integration)', () => {
   });
 
   describe('saveFullState', () => {
+    /**
+     * @intent 版本冲突时整个事务必须回滚，不留任何行。原有测试全部用 mock 事务，
+     *   从未验证过这一点；把检查放到写入之后整套测试依然全绿（实测），说明此前
+     *   没有任何用例锁住「冲突 ⇒ 零副作用」这个性质。这条用真实 PGlite 事务补上。
+     */
+    it('writes nothing when the version check fails (order is load-bearing)', async () => {
+      const interviewId = await repo.createInterview('user-full-conflict', getTemplateId());
+      createdIds.interviews.push(interviewId);
+
+      const state = makeState({
+        userId: 'user-full-conflict',
+        templateId: getTemplateId(),
+        interviewId,
+        status: 'ACTIVE' as const,
+        version: 1,
+        // Deliberately stale: the row is at version 1, so this must be rejected.
+        originalVersion: 99,
+        pendingMessages: [{ role: 'assistant' as const, content: 'MOULD NOT BE WRITTEN' }],
+        pendingResponses: [
+          { questionId: 'q0', content: 'also must not be written', isFollowup: false },
+        ],
+      });
+
+      await expect(repo.saveFullState(interviewId, state)).rejects.toMatchObject({
+        code: 'VERSION_CONFLICT',
+      });
+
+      // The transaction must have rolled back: a write that landed before the
+      // check would leave a message on an interview whose version never moved.
+      const prisma = testDb.getPrisma();
+      const messages = await prisma.message.findMany({ where: { interviewId } });
+      const responses = await prisma.response.findMany({ where: { interviewId } });
+      const interview = await prisma.interview.findUnique({ where: { id: interviewId } });
+      expect(messages).toEqual([]);
+      expect(responses).toEqual([]);
+      expect(interview?.version).toBe(1);
+    });
+
     it('should persist pendingMessages', async () => {
       const interviewId = await repo.createInterview('user-full-1', getTemplateId());
       createdIds.interviews.push(interviewId);

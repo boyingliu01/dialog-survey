@@ -1,7 +1,7 @@
 import { AnalysisService } from '../services/analysis.service.js';
 import { PlanCompletionService } from '../services/plan-completion.service.js';
 import { getDb } from '../utils/db.js';
-import { error, info } from '../utils/logger.js';
+import { error } from '../utils/logger.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
 import { interviewingNode } from './nodes/interviewing.js';
 import { planningNode } from './nodes/planning.js';
@@ -137,13 +137,6 @@ async function runInterviewingTurn(
     ...(prisma != null ? { prisma } : {}),
   });
   const nextState = mergeState(state, result);
-
-  info('[DIAG] interviewingNode result', {
-    status: nextState.status,
-    shouldContinue: result.shouldContinue,
-    currentQ: nextState.currentQuestion,
-    responsePreview: (result.response || '').substring(0, 50),
-  });
 
   if (result.shouldContinue === false) {
     scheduleAnalysis(state.interviewId, prisma);
