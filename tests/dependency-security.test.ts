@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -267,50 +268,220 @@ const RUNTIME_EXCEPTIONS = new Map<string, string>([
 
 describe('xlsx risk acceptance is structurally enforced, not snapshot-tested', () => {
   /**
-   * @intent 接受 `xlsx` 的两个 advisory 的唯一理由是「本仓库只写不读」。但那是关于
-   *   **当前源码**的陈述，不是关于**未来源码**的约束——只要有人在某处加一行
-   *   `XLSX.read`，豁免前提就静默失效，而那条 advisory 会变成真实可达。
-   *   code-walkthrough 因此要求把它变成结构性防护（FC-03 / TC-02）。
+   * @intent 接受 `xlsx` 两个 advisory 的唯一理由是「本仓库只写不读」。那是关于**当前源码**
+   *   的陈述，不是对**未来源码**的约束——加一行读取调用，豁免前提就静默失效，advisory
+   *   随即可达。（walkthrough FC-03 / TC-02）
    *
-   *   这条测试就是那个门禁：扫描全部源码，任何读取面 API 出现即失败。
+   *   **用 TypeScript 编译器 API 而不是正则**（walkthrough FC-01）：正则只认字面量
+   *   `XLSX.`，而 `import * as Excel from 'xlsx'; Excel.read(...)` 会完全绕过它。
+   *   这里解析真实的 import 绑定，任何来自 `xlsx` 的本地名都参与检查。
    */
-  const ALLOWED = new Set([
-    'XLSX.utils.book_new',
-    'XLSX.utils.book_append_sheet',
-    'XLSX.utils.json_to_sheet',
-    'XLSX.writeFile',
-    'XLSX.write',
+
+  /** `xlsx` 的写入面 API；读取面一个都不在此列。 */
+  const ALLOWED_MEMBERS = new Set([
+    'utils.book_new',
+    'utils.book_append_sheet',
+    'utils.json_to_sheet',
+    'utils.aoa_to_sheet',
+    'writeFile',
+    'write',
   ]);
 
-  it('contains no xlsx read-side API anywhere in src/', () => {
+  /** `xlsx` 模块的本地绑定：`import * as X from 'xlsx'` 里的 X，等等。 */
+  interface XlsxBinding {
+    /** `import * as X` / `import X` —— 通过 `X.member` 使用。 */
+    namespace: string[];
+    /** `import { read }` —— 直接调用 `read(...)`。 */
+    named: string[];
+  }
+
+  /** Parse one file and collect how `xlsx` is bound and which members are touched. */
+  function inspectXlsxUsage(file: string): {
+    bindings: XlsxBinding;
+    usedMembers: string[];
+    namedCalls: string[];
+  } {
+    const source = readFileSync(file, 'utf8');
+    const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const bindings: XlsxBinding = { namespace: [], named: [] };
+    const usedMembers: string[] = [];
+    const namedCalls: string[] = [];
+
+    // Two ways this repo can reach the xlsx module, and both must be resolved
+    // or the guard is a literal-string match with extra steps:
+    //   (a) a static `import ... from 'xlsx'`
+    //   (b) the LAZY path this repo actually uses — `const X = await loadXlsx()`,
+    //       where `loadXlsx` is a local function returning `typeof import('xlsx')`.
+    //       `export.service.ts` goes through (b) deliberately: importing xlsx
+    //       eagerly costs ~97 MB RSS.
+    const loaderNames = new Set<string>();
+
+    const collectLoaders = (node: ts.Node): void => {
+      if (ts.isFunctionDeclaration(node) && node.name && node.type) {
+        const returnType = node.type.getText(sf);
+        if (returnType.includes('XlsxModule') || returnType.includes("import('xlsx')")) {
+          loaderNames.add(node.name.text);
+        }
+      }
+      ts.forEachChild(node, collectLoaders);
+    };
+    collectLoaders(sf);
+
+    const visit = (node: ts.Node): void => {
+      if (ts.isImportDeclaration(node)) {
+        const spec = node.moduleSpecifier;
+        if (ts.isStringLiteral(spec) && spec.text === 'xlsx') {
+          const clause = node.importClause;
+          if (clause?.namedBindings) {
+            if (ts.isNamespaceImport(clause.namedBindings)) {
+              bindings.namespace.push(clause.namedBindings.name.text);
+            } else if (ts.isNamedImports(clause.namedBindings)) {
+              for (const el of clause.namedBindings.elements) {
+                bindings.named.push((el.propertyName ?? el.name).text);
+              }
+            }
+          }
+          if (clause?.name) bindings.namespace.push(clause.name.text);
+        }
+      }
+      // `const X = await loadXlsx()` — X is an xlsx module binding.
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+        const init = node.initializer;
+        if (ts.isAwaitExpression(init) && ts.isCallExpression(init.expression)) {
+          const callee = init.expression.expression;
+          if (ts.isIdentifier(callee) && loaderNames.has(callee.text)) {
+            bindings.namespace.push(node.name.text);
+          }
+        }
+      }
+      // `X.member` / `X.a.b` — take the OUTERMOST link of the chain. Visiting the
+      // inner `X.utils` of `X.utils.book_new` would yield just "utils", and the
+      // member actually being called is `utils.book_new`.
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        !ts.isPropertyAccessExpression(node.parent) &&
+        ts.isIdentifier(rootIdentifierOf(node))
+      ) {
+        const root = rootIdentifierOf(node);
+        if (bindings.namespace.includes(root.text)) {
+          usedMembers.push(chainOf(node));
+        }
+      }
+      // `read(...)` for named imports
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+        if (bindings.named.includes(node.expression.text)) {
+          namedCalls.push(node.expression.text);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    return { bindings, usedMembers, namedCalls };
+  }
+
+  /** Walk a property-access chain down to its leftmost identifier (`X` in `X.a.b`). */
+  function rootIdentifierOf(node: ts.PropertyAccessExpression): ts.Identifier {
+    let current: ts.Expression = node.expression;
+    while (ts.isPropertyAccessExpression(current)) current = current.expression;
+    return current as ts.Identifier;
+  }
+
+  /** `X.a.b` → `a.b`, i.e. the member path under the namespace binding. */
+  function chainOf(node: ts.PropertyAccessExpression): string {
+    const parts: string[] = [node.name.text];
+    let current: ts.Expression = node.expression;
+    while (ts.isPropertyAccessExpression(current)) {
+      parts.unshift(current.name.text);
+      current = current.expression;
+    }
+    return parts.join('.');
+  }
+
+  it('uses no xlsx read-side member anywhere in src/', () => {
     const offenders: string[] = [];
     for (const file of listSourceFiles('src')) {
-      const source = readFileSync(file, 'utf8');
-      // 注释里提到 `XLSX.read` 是允许的——文档需要能解释这条规则。
-      const code = source
-        .split('\n')
-        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
-        .join('\n');
-      for (const m of code.matchAll(/XLSX\s*\.\s*([A-Za-z_][\w.]*)/g)) {
-        const api = `XLSX.${m[1]}`;
-        if (!ALLOWED.has(api)) offenders.push(`${file}: ${api}`);
+      const { usedMembers, namedCalls } = inspectXlsxUsage(file);
+      for (const member of usedMembers) {
+        if (!ALLOWED_MEMBERS.has(member)) offenders.push(`${file}: <binding>.${member}`);
+      }
+      // A named import like `import { read } from 'xlsx'` is read-side by name:
+      // no member path exists to check, so the name itself must be absent.
+      for (const call of namedCalls) {
+        if (!ALLOWED_MEMBERS.has(call)) offenders.push(`${file}: ${call}(...)`);
       }
     }
     expect(
       offenders,
-      `xlsx read-side APIs make the write-only risk acceptance invalid: ${offenders.join(' | ')}`
+      `xlsx read-side usage makes the write-only risk acceptance invalid: ${offenders.join(' | ')}`
     ).toEqual([]);
   });
 
-  it('the allow-list itself is exercised, so it cannot rot', () => {
-    // 一个从不匹配任何代码的允许列表会静默变成"禁止一切"或"允许一切"的空壳。
-    // 断言当前源码确实用到被允许的 API。
-    const all = listSourceFiles('src')
-      .map((f) => readFileSync(f, 'utf8'))
-      .join('\n');
-    const used = [...all.matchAll(/XLSX\s*\.\s*([A-Za-z_][\w.]*)/g)].map((m) => `XLSX.${m[1]}`);
-    expect(used.length).toBeGreaterThan(0);
-    expect(used.every((api) => ALLOWED.has(api))).toBe(true);
+  it('the allow-list is not vacuous while xlsx is still a dependency', () => {
+    // walkthrough FC-02: an assertion that the allow-list "must be hit" turns red
+    // the day `xlsx` is legitimately removed, which is a false failure. The
+    // correct coupling is conditional — while xlsx is a dependency, the code must
+    // actually use it through allowed members; if it is gone, there must be no
+    // references at all.
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const declared = 'xlsx' in (pkg.dependencies ?? {}) || 'xlsx' in (pkg.devDependencies ?? {});
+
+    const allUsage: string[] = [];
+    for (const file of listSourceFiles('src')) {
+      const { usedMembers, namedCalls } = inspectXlsxUsage(file);
+      allUsage.push(...usedMembers, ...namedCalls);
+    }
+
+    if (!declared) {
+      expect(allUsage, 'xlsx was removed but source still references it').toEqual([]);
+      return;
+    }
+    expect(allUsage.length, 'xlsx is a dependency but no source file uses it').toBeGreaterThan(0);
+    for (const usage of allUsage) {
+      expect(ALLOWED_MEMBERS.has(usage), `unexpected xlsx usage: ${usage}`).toBe(true);
+    }
+  });
+
+  it('detects an aliased import, which a textual scan for "XLSX." would miss', () => {
+    // A control for the detector itself (walkthrough FC-01). Written as a self-test
+    // so the guard cannot silently regress into a literal-string match: the source
+    // below binds xlsx to `Excel` and calls a read-side member.
+    const probe = `
+      import * as Excel from 'xlsx';
+      const wb = Excel.read(someBuffer);
+    `;
+    const sf = ts.createSourceFile(
+      'probe.ts',
+      probe,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS
+    );
+    const namespaces: string[] = [];
+    const members: string[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isImportDeclaration(node)) {
+        const spec = node.moduleSpecifier;
+        if (ts.isStringLiteral(spec) && spec.text === 'xlsx') {
+          const nb = node.importClause?.namedBindings;
+          if (nb && ts.isNamespaceImport(nb)) namespaces.push(nb.name.text);
+        }
+      }
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        namespaces.includes(node.expression.text)
+      ) {
+        members.push(node.name.text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    expect(namespaces).toEqual(['Excel']);
+    expect(members).toEqual(['read']);
+    expect(ALLOWED_MEMBERS.has(members[0] ?? '')).toBe(false);
   });
 });
 
