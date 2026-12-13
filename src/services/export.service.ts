@@ -17,25 +17,19 @@ type PlaywrightModule = typeof import('playwright');
 type XlsxModule = typeof import('xlsx');
 
 /**
- * The ONLY slice of `xlsx` this application is allowed to touch: the write
- * surface.
+ * The ONLY slice of `xlsx` this application may touch: the write surface.
  *
- * Why a narrowed type instead of the whole module (issue #226 / walkthrough
- * AR-01 + FC-05): `xlsx` ships advisories with no published fix on npm (the
- * patched builds live on the vendor's CDN), and the sole reason they are not
- * reachable here is that this codebase only WRITES workbooks. That is a property
- * of the CALL SITES, and a property of call sites decays — one added
- * `XLSX.read(buf)` would make the advisory live again.
+ * `xlsx` ships advisories with no published fix on npm, and the sole reason they
+ * are not reachable here is that this codebase only WRITES workbooks. That is a
+ * property of the call sites, and a property of call sites decays.
  *
- * The first attempt to defend that property was a static scan over the source
- * with the TypeScript compiler API. It kept losing ground: `XLSX['read']`,
- * `(await load()).read`, `(x as M).read`, `const { read: r } = …` are all the
- * same bypass in a different syntax, and hand-written syntax matching will never
- * finish that list. A narrowed type plus a narrowed runtime object settles it
- * with two independent guarantees:
+ * A static scan over the source was tried first and kept losing ground to
+ * syntax: `XLSX['read']`, `(await load()).read`, `(x as M).read`,
+ * `const { read: r } = …` are one bypass in four notations. A narrowed type plus
+ * a narrowed runtime object settles the whole class:
  *
  *   - `XLSX.read(...)` does not type-check (the property does not exist)
- *   - `(XLSX as any).read(...)` is `undefined` at runtime (never copied over)
+ *   - `(XLSX as any).read` is `undefined` at runtime (never copied over)
  *
  * Neither depends on how the code is written, so there is no syntax to evade.
  */
@@ -213,6 +207,42 @@ function appendSheet(XLSX: WriteOnlyXlsx, wb: ExportWorkbook, name: string, rows
 /** The subset of the xlsx workbook interface these helpers touch. */
 type ExportWorkbook = Parameters<XlsxModule['utils']['book_append_sheet']>[0];
 
+/** The interview fields the PDF layout reads. */
+interface PdfInterview {
+  userId: string;
+  status: string;
+  messages: Array<{ role: string; content: string }>;
+  responses: Array<{
+    questionId: string;
+    content: string;
+    isFollowup: boolean;
+    followupDepth: number;
+  }>;
+}
+
+/** The report fields the PDF layout reads. */
+interface PdfReport {
+  content: string;
+  keyFindings: string[];
+  sentiment: string | null;
+  recommendations: string[];
+}
+
+/**
+ * The `<style>` block, as a function of the CJK `@font-face` rule.
+ *
+ * Kept module-level and out of `renderPdfHtml` so the markup reads as markup:
+ * inline, these declarations pushed the function to 73 lines and buried the
+ * three interpolations that actually vary per report.
+ */
+const PDF_STYLE = (fontFaceCss: string): string => `<style>
+  ${fontFaceCss}
+  h1 { font-size: 18px; margin-bottom: 4px; }
+  h2 { font-size: 14px; margin-top: 16px; margin-bottom: 8px; color: #444; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th { background: #f5f5f5; border: 1px solid #ccc; padding: 6px; text-align: left; font-weight: 600; }
+</style>`;
+
 export class ExportService {
   private readonly reportsDir: string;
 
@@ -236,7 +266,19 @@ export class ExportService {
   ) {
     this.reportsDir = reportsDir ?? process.env['REPORTS_DIR'] ?? './reports';
     this.assetsDir = assetsDir ?? process.env['ASSETS_DIR'] ?? './assets/fonts';
-    mkdirSync(this.reportsDir, { recursive: true });
+    // Best-effort: a constructor that throws would make the whole application
+    // fail to boot over a directory that the first export could create anyway
+    // (and `docker-compose` mounts `reports/` as a volume, so it often already
+    // exists). A genuinely unwritable directory still surfaces on the export
+    // that needs it, with the file path in the error.
+    try {
+      mkdirSync(this.reportsDir, { recursive: true });
+    } catch (e) {
+      warn('Could not create the reports directory; exports will retry at write time', {
+        reportsDir: this.reportsDir,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
   }
 
   private findLatestReport(interviewId: string) {
@@ -275,12 +317,27 @@ export class ExportService {
       inviteeInfo = loadInviteeInfo(plan?.inviteeData, interview.userId);
     }
 
-    const html = this.renderPdfHtml(interview, report, inviteeInfo);
+    return await this.printPdfToFile(
+      interviewId,
+      this.renderPdfHtml(interview, report, inviteeInfo)
+    );
+  }
+
+  /**
+   * Render HTML to a PDF file and return its path.
+   *
+   * Split from `exportInterviewToPdf` so the data assembly and the browser
+   * lifecycle are separately readable — and so the browser half is the only
+   * part that needs Chromium, which is what lets the HTML itself be tested
+   * without one (`tests/export-html.test.ts`).
+   *
+   * `finally { browser.close() }` is not optional: a launch that succeeds and a
+   * page that throws would otherwise leave a headless Chromium per failed
+   * export, and the process never exits with them alive.
+   */
+  private async printPdfToFile(interviewId: string, html: string): Promise<string> {
     const executablePath = process.env['PLAYWRIGHT_EXECUTABLE_PATH'] || undefined;
-    let launchOpts: Record<string, unknown> = {};
-    if (executablePath) {
-      launchOpts = { executablePath };
-    }
+    const launchOpts: Record<string, unknown> = executablePath ? { executablePath } : {};
     const { chromium } = await loadPlaywright();
     const browser = await chromium.launch(launchOpts);
     try {
@@ -397,64 +454,17 @@ export class ExportService {
   }
 
   private renderPdfHtml(
-    interview: {
-      userId: string;
-      status: string;
-      messages: Array<{ role: string; content: string }>;
-      responses: Array<{
-        questionId: string;
-        content: string;
-        isFollowup: boolean;
-        followupDepth: number;
-      }>;
-    },
-    report: {
-      content: string;
-      keyFindings: string[];
-      sentiment: string | null;
-      recommendations: string[];
-    } | null,
+    interview: PdfInterview,
+    report: PdfReport | null,
     inviteeInfo: { name?: string; phone?: string }
   ): string {
-    const fontFaceCss = this.loadCjkFontCss();
-
-    const displayName = inviteeInfo.name || interview.userId;
-    const headerParts = [`用户: ${this.escapeHtml(interview.userId)}`];
-    if (inviteeInfo.name) {
-      headerParts.push(`姓名: ${this.escapeHtml(inviteeInfo.name)}`);
-    }
-    if (inviteeInfo.phone) {
-      headerParts.push(`电话: ${this.escapeHtml(inviteeInfo.phone)}`);
-    }
-    headerParts.push(`状态: ${this.escapeHtml(interview.status)}`);
-
-    const dialogRows = interview.messages
-      .map((m) => {
-        const isBot = m.role === 'assistant';
-        const roleLabel = isBot ? '🤖 机器人' : '👤 受访者';
-        const bgColor = isBot ? '#f0f7ff' : '#fff';
-        return `<tr>
-          <td style="border:1px solid #ccc;padding:6px;vertical-align:top;width:80px;background:${bgColor}"><strong>${roleLabel}</strong></td>
-          <td style="border:1px solid #ccc;padding:6px;background:${bgColor}">${this.escapeHtml(m.content).replace(/\n/g, '<br>')}</td>
-        </tr>`;
-      })
-      .join('\n');
-
-    const reportHtml = this.renderReportSection(report);
-
     return `<!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><title>访谈报告 - ${this.escapeHtml(displayName)}</title>
-<style>
-  ${fontFaceCss}
-  h1 { font-size: 18px; margin-bottom: 4px; }
-  h2 { font-size: 14px; margin-top: 16px; margin-bottom: 8px; color: #444; }
-  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-  th { background: #f5f5f5; border: 1px solid #ccc; padding: 6px; text-align: left; font-weight: 600; }
-</style></head>
+<head><meta charset="utf-8"><title>访谈报告 - ${this.escapeHtml(inviteeInfo.name || interview.userId)}</title>
+${PDF_STYLE(this.loadCjkFontCss())}</head>
 <body>
   <h1>访谈报告</h1>
-  <p style="color:#666">${headerParts.join(' | ')}</p>
+  <p style="color:#666">${this.headerParts(interview, inviteeInfo).join(' | ')}</p>
 
   <h2>访谈对话记录</h2>
   <table>
@@ -462,12 +472,42 @@ export class ExportService {
       <th style="border:1px solid #ccc;padding:6px;text-align:center;width:80px">角色</th>
       <th style="border:1px solid #ccc;padding:6px">内容</th>
     </tr></thead>
-    <tbody>${dialogRows}</tbody>
+    <tbody>${this.dialogRows(interview.messages)}</tbody>
   </table>
 
-  ${reportHtml}
+  ${this.renderReportSection(report)}
 </body>
 </html>`;
+  }
+
+  /** The `用户 / 姓名 / 电话 / 状态` line under the title, in a fixed order. */
+  private headerParts(
+    interview: PdfInterview,
+    inviteeInfo: { name?: string; phone?: string }
+  ): string[] {
+    const parts = [`用户: ${this.escapeHtml(interview.userId)}`];
+    if (inviteeInfo.name) parts.push(`姓名: ${this.escapeHtml(inviteeInfo.name)}`);
+    if (inviteeInfo.phone) parts.push(`电话: ${this.escapeHtml(inviteeInfo.phone)}`);
+    parts.push(`状态: ${this.escapeHtml(interview.status)}`);
+    return parts;
+  }
+
+  /** One `<tr>` per message, bot turns tinted so the dialog reads as a transcript. */
+  private dialogRows(messages: PdfInterview['messages']): string {
+    return messages
+      .map((m) => {
+        const isBot = m.role === 'assistant';
+        const roleLabel = isBot ? '🤖 机器人' : '👤 受访者';
+        const bgColor = isBot ? '#f0f7ff' : '#fff';
+        // escapeHtml runs BEFORE the newline substitution on purpose: escaping
+        // first means a literal "<br>" a respondent typed is shown as text, and
+        // the only `<br>` in the output is the one this line inserts.
+        return `<tr>
+          <td style="border:1px solid #ccc;padding:6px;vertical-align:top;width:80px;background:${bgColor}"><strong>${roleLabel}</strong></td>
+          <td style="border:1px solid #ccc;padding:6px;background:${bgColor}">${this.escapeHtml(m.content).replace(/\n/g, '<br>')}</td>
+        </tr>`;
+      })
+      .join('\n');
   }
 
   private translateSentiment(sentiment: string): string {

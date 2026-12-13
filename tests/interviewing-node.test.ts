@@ -393,6 +393,16 @@ describe('interviewingNode', () => {
     expect(result.currentQuestion).toBe(1);
     expect(result.followupCount).toBe(0);
     expect(result.shouldContinue).toBe(true);
+
+    // The answer was given while followupCount was 2, so it answers a FOLLOW-UP,
+    // not the question. Verified by mutation 2026-12-07: replacing the
+    // `followupCount > 0` check with `false` left all 46 interviewing tests green,
+    // so this property had no cover at all -- and the report and the Excel/PDF
+    // export both key on it to separate follow-up answers from primary ones.
+    expect(result.responses?.at(-1)).toMatchObject({
+      isFollowup: true,
+      followupDepth: 2,
+    });
   });
 
   /**

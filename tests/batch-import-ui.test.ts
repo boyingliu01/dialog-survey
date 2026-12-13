@@ -13,7 +13,12 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
 const TEMPLATE = 'src/views/admin/content/plan-detail.njk';
-const API = 'src/api/plans.ts';
+// The import implementation moved out of src/api/plans.ts into its own module on
+// 2026-12-07 (the split that brought that file from 1058 lines to ~350). This guard
+// must follow the CODE, not the old location: pointing it at a file that no longer
+// declares IMPORTABLE_STATUSES fails the "not.toBeNull()" assertion, which is what
+// caught the move — but the correct fix is to read the module that owns the set.
+const API = 'src/api/plan-import.ts';
 
 async function readTemplate(): Promise<string> {
   return readFile(TEMPLATE, 'utf8');

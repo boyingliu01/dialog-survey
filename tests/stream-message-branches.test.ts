@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InterviewStateRepository } from '../src/repositories/interview-state.repository.js';
+import type { TemplateRepository } from '../src/repositories/template.repository.js';
 import { StreamMessageService } from '../src/services/stream-message.service.js';
 import type { StreamMessage } from '../src/services/stream-message.service.js';
 
@@ -109,7 +110,14 @@ describe('StreamMessageService branch coverage', () => {
       // type-checks, which is the point.
       saveFullState: vi.fn().mockResolvedValue({ success: true, newVersion: 1, messageIds: [] }),
     };
-    service = new StreamMessageService(repo as unknown as InterviewStateRepository);
+    // The template repository is injected (Gate 4 `solid.dip`): the service no
+    // longer constructs one from `prisma`, so the test must hand it the mock.
+    // The mock class reads `mockTemplateRows` at call time, so one shared
+    // instance still sees each test's rows.
+    service = new StreamMessageService(
+      repo as unknown as InterviewStateRepository,
+      new MockTemplateRepository() as unknown as TemplateRepository
+    );
     mockRunInterviewGraph.mockImplementation(async (incoming: Record<string, unknown>) => ({
       response: 'bot says hi',
       nextState: { ...incoming, status: 'ACTIVE', pendingMessages: [], pendingResponses: [] },

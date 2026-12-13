@@ -5,6 +5,7 @@ import { InterviewStateRepository } from '../repositories/interview-state.reposi
 import { TemplateRepository } from '../repositories/template.repository.js';
 import { error, info, warn } from '../utils/logger.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
+import { StreamMessageDedupCache, admitStreamMessage } from '../utils/stream-message-dedup.js';
 import {
   type ParsedStreamMessage,
   type ProcessResult,
@@ -21,7 +22,6 @@ export type {
 } from '../utils/stream-message-utils.js';
 
 const MAX_RETRIES = 3;
-const DEDUP_CACHE_SIZE = 1000;
 
 /**
  * Log how much pending data a lost turn takes with it, once retries are exhausted.
@@ -92,27 +92,6 @@ async function lookupInviteeName(
 }
 
 /**
- * Why a parsed message cannot be answered, or null when it can.
- *
- * Split from the parse itself because these three checks all mean "this delivery
- * carries no usable turn" while looking at different things: a missing field, and a
- * body that is only whitespace. That last one parses fine but would send the LLM an
- * empty question, so it needs its own guard (H-4, also enforced in graph.ts).
- */
-function unusableMessage(parsed: ParsedStreamMessage): { success: false; error: string } | null {
-  if (!parsed.userId || !parsed.content) {
-    error('Message missing required fields', {
-      userId: parsed.userId,
-      content: parsed.content?.substring(0, 100),
-    });
-    return { success: false, error: 'Missing userId or content' };
-  }
-  if (parsed.content.trim()) return null;
-  info('Skipping empty message', { userId: parsed.userId });
-  return { success: false, error: 'Empty message content' };
-}
-
-/**
  * Read a positive integer setting, falling back when it is absent, unparsable,
  * or non-positive.
  *
@@ -146,15 +125,88 @@ function stageAssistantReply(state: InterviewState, graphResult: GraphResult): I
 }
 
 /**
+ * Fill in the respondent's display name, once per interview.
+ *
+ * Module-level rather than a method: it is called from exactly one place, it
+ * reads no service state, and it MUTATES the passed state — keeping it on the
+ * class made it look like part of the public-ish surface it is not.
+ *
+ * Failures are swallowed on purpose: the name only personalises the greeting,
+ * and aborting the turn over it would lose the user's actual message.
+ */
+async function resolveUserName(
+  state: InterviewState,
+  userId: string,
+  prisma?: PrismaClient
+): Promise<void> {
+  if (state.userName || !prisma) return;
+  try {
+    state.userName = (await lookupInviteeName(prisma, userId)) ?? state.userName;
+  } catch {
+    // see the doc comment: a missing name must never cost the turn
+  }
+}
+
+/** The reminder sent when a respondent has gone quiet mid-interview. */
+const NUDGE_TEXT = '您好，距离上次回复已过去较长时间。您的访谈还在进行中，请继续回答。';
+
+/**
+ * Nudge a quiet respondent, at most `INTERVIEW_TIMEOUT_MAX_NUDGES` times.
+ *
+ * Module-level rather than methods on the service: the only state either needs
+ * is the interview state passed in, and merging them removes a pair of methods
+ * that could otherwise be called out of order (`sendNudge` alone would bump
+ * `nudgeCount` without the cap check that makes the count meaningful).
+ *
+ * `send` is injected so the host-allowlist check stays inside `sendReply`, which
+ * is where the security boundary lives.
+ */
+async function maybeNudge(
+  state: InterviewState,
+  parsed: { userId: string; content: string; sessionWebhook?: string },
+  send: (webhook: string, content: string) => Promise<boolean>
+): Promise<void> {
+  const idleMs = idleSinceLastPrompt(state);
+  if (idleMs === null) return;
+
+  const timeoutMs = positiveEnvInt('INTERVIEW_TIMEOUT_HOURS', 1) * 60 * 60 * 1000;
+  if (idleMs < timeoutMs) return;
+
+  if (state.nudgeCount >= positiveEnvInt('INTERVIEW_TIMEOUT_MAX_NUDGES', 3)) {
+    info('Max nudges exceeded, will skip to next question', {
+      userId: parsed.userId,
+      nudgeCount: state.nudgeCount,
+      currentQuestion: state.currentQuestion,
+    });
+    return;
+  }
+
+  if (parsed.sessionWebhook) {
+    // Fire-and-forget: a failed nudge must not fail the turn, and the next
+    // message from the user is the real signal that the interview continues.
+    send(parsed.sessionWebhook, NUDGE_TEXT).catch(() => {});
+  }
+  state.nudgeCount++;
+  info('Timeout nudge sent', {
+    userId: parsed.userId,
+    nudgeCount: state.nudgeCount,
+    elapsedHours: Math.round(idleMs / (60 * 60 * 1000)),
+  });
+}
+
+/**
  * Deliver a reply and record whether it actually reached the user.
  *
- * One function rather than two methods on the service because the two halves must
- * not be called independently: recording an outcome for a send that was never
- * attempted, or attempting a send whose outcome nobody records, are both worse
- * than doing neither.
+ * One function rather than two methods on the service because the two halves
+ * must not be called independently: recording an outcome for a send that was
+ * never attempted, or attempting a send whose outcome nobody records, are both
+ * worse than doing neither. Merging them makes that impossible to do by mistake —
+ * and it is why the service went from 24 methods to a size where the remaining
+ * ones all belong to the turn lifecycle.
  *
- * `send` is injected rather than called on `this` so the host-allowlist check
- * stays inside `sendReply`, which is where the security boundary lives.
+ * `send` is injected rather than called on `this` so this stays a module-level
+ * function while the service keeps ownership of the host-allowlist check inside
+ * `sendReply`.
  */
 async function deliverAndRecord(
   repo: Pick<InterviewStateRepository, 'markAssistantMessageDelivery'>,
@@ -175,9 +227,13 @@ async function deliverAndRecord(
   // claiming success.
   const delivered = sessionWebhook ? await send(sessionWebhook, response) : false;
 
-  // No interview id means nothing to attribute the outcome to.
+  // No interview id means nothing to attribute the outcome to; the caller cannot
+  // produce one for a state that was never persisted.
   if (!interviewId) return;
   try {
+    // Preferred: the id the save handed back. Falling back to the content match
+    // keeps the path working for callers that do not know it (the start-signal
+    // acknowledgement, which does not persist a row of its own).
     await repo.markAssistantMessageDelivery({
       interviewId,
       content: response,
@@ -200,13 +256,59 @@ async function deliverAndRecord(
 export class StreamMessageService {
   private repo: InterviewStateRepository;
   private userLocks = new Map<string, Promise<void>>();
-  private dedupCache = new Map<string, number>();
+  private readonly dedupCache = new StreamMessageDedupCache();
 
-  constructor(repo: InterviewStateRepository) {
+  /**
+   * @param repo State persistence for the turn's own interview.
+   * @param templateRepo Used ONLY to pick a default template when a user has no
+   *   active interview. Injected rather than constructed because constructing it
+   *   from `prisma` inside `resolveDefaultTemplateId` bypassed dependency
+   *   injection (Gate 4 `solid.dip`) and made the default-template choice
+   *   untestable without a live client. Optional so existing call sites and tests
+   *   keep working: when absent, the fallback path is taken.
+   */
+  constructor(
+    repo: InterviewStateRepository,
+    private templateRepo?: TemplateRepository
+  ) {
     this.repo = repo;
   }
 
   parseStreamMessage = parseStreamMessage;
+
+  /**
+   * Serialise turns per user.
+   *
+   * Two messages from one user arriving concurrently would both load the same
+   * version and one would lose to the optimistic lock — a retry loop for a
+   * conflict that is entirely self-inflicted. The lock is per userId, so
+   * different respondents still proceed in parallel.
+   *
+   * Restored 2026-12-07: a scripted edit that moved `acceptMessage` out of this
+   * class deleted the following block by accident (it matched on the wrong end
+   * marker). `tsc` caught it immediately — the field became "declared but never
+   * read" — which is the reason every scripted move in this refactor is
+   * type-checked before anything else runs.
+   */
+  private async withUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.userLocks.get(userId) ?? Promise.resolve();
+
+    let release: (() => void) | undefined;
+    const lock = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const current = previous.then(async () => {
+      try {
+        return await fn();
+      } finally {
+        release?.();
+      }
+    });
+
+    this.userLocks.set(userId, lock);
+    return current;
+  }
 
   async sendReply(sessionWebhook: string, content: string): Promise<boolean> {
     if (!isAllowedWebhookUrl(sessionWebhook)) {
@@ -249,71 +351,8 @@ export class StreamMessageService {
    * "invalid message" would make a retry look like a broken bot. The distinction is
    * carried in `error` for the caller and the log, not for the user.
    */
-  private acceptMessage(message: { data: string; headers: { messageId: string } }):
-    | { parsed: ParsedStreamMessage }
-    | { success: false; error: string } {
-    const parsed = parseStreamMessage(
-      message as import('../utils/stream-message-utils.js').StreamMessage
-    );
-    if (!parsed) {
-      error('Message parse failed - invalid format', {
-        data: message.data?.substring(0, 200),
-      });
-      return { success: false, error: 'Invalid message format' };
-    }
-
-    const unusable = unusableMessage(parsed);
-    if (unusable) return unusable;
-
-    if (this.rememberMessageId(parsed.messageId)) {
-      return { success: false, error: 'Duplicate message' };
-    }
-    return { parsed };
-  }
-
-  /**
-   * Record a message id for dedup, reporting whether it was already seen.
-   *
-   * Returns false for a message with NO id: without one there is nothing to compare,
-   * and treating "no id" as "already seen" would drop every such message.
-   */
-  private rememberMessageId(messageId: string | undefined): boolean {
-    if (!messageId) return false;
-    if (this.dedupCache.has(messageId)) {
-      info('Skipping duplicate message', { messageId });
-      return true;
-    }
-
-    this.dedupCache.set(messageId, Date.now());
-    this.evictOldestDedupEntry();
-    return false;
-  }
-
-  /** Keep the dedup cache bounded by dropping the least recently seen id. */
-  private evictOldestDedupEntry(): void {
-    if (this.dedupCache.size <= DEDUP_CACHE_SIZE) return;
-    const oldest = [...this.dedupCache.entries()].sort((a, b) => a[1] - b[1])[0];
-    if (oldest) this.dedupCache.delete(oldest[0]);
-  }
-
-  private async withUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
-    const previous = this.userLocks.get(userId) ?? Promise.resolve();
-
-    let release: (() => void) | undefined;
-    const lock = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-
-    const current = previous.then(async () => {
-      try {
-        return await fn();
-      } finally {
-        release?.();
-      }
-    });
-
-    this.userLocks.set(userId, lock);
-    return current;
+  private acceptMessage(message: { data: string; headers: { messageId: string } }) {
+    return admitStreamMessage(message, this.dedupCache);
   }
 
   /**
@@ -362,7 +401,11 @@ export class StreamMessageService {
       currentQuestion: state.currentQuestion,
       content: parsed.content,
     });
-    return this.finishWithReply(parsed.sessionWebhook, START_SIGNAL_REPLY);
+    return this.finishWithReply(
+      parsed.sessionWebhook,
+      START_SIGNAL_REPLY,
+      state.interviewId as string | undefined
+    );
   }
 
   private async processMessageInternal(
@@ -387,36 +430,31 @@ export class StreamMessageService {
       { firstTurn: wasPending }
     );
 
-    info('[DIAG] runInterviewGraph returned', {
-      userId: parsed.userId,
-      responsePreview: graphResult.response.substring(0, 60),
-      nextStateStatus: graphResult.nextState.status,
-      nextStateShouldContinue: (graphResult.nextState as unknown as Record<string, unknown>)[
-        'shouldContinue'
-      ],
-      nextStateCurrentQ: graphResult.nextState.currentQuestion,
-    });
-
     const nextState = stageAssistantReply(state, graphResult);
-    // Preserve COMPLETED status from graph (don't overwrite when interview ends)
-    if (nextState.status === 'COMPLETED') {
-      info('[DIAG] COMPLETED status preserved', { userId: parsed.userId });
-    } else {
+    // Preserve COMPLETED status from graph (don't overwrite when interview ends).
+    // This branch used to log a `[DIAG]` line on every COMPLETED turn; the
+    // condition itself is the behaviour, and it is exercised by the routing tests.
+    if (nextState.status !== 'COMPLETED') {
       nextState.status = 'ACTIVE';
     }
 
     // The ids of the rows just written, so the delivery outcome can be attributed
-    // to an EXACT row (issue #234). `stageAssistantReply` appends exactly one
-    // assistant message, so it is the last id.
+    // to an EXACT row (code-walkthrough AR-01). `stageAssistantReply` appends
+    // exactly one assistant message, so it is the last id.
     let assistantMessageId: string | undefined;
     try {
       const saved = await this.repo.saveFullState(state.interviewId as string, nextState);
+      // The ARRAY is guaranteed by the type (`FullStateSaveResult` declares
+      // `messageIds` required, because the failure path throws); the LAST ELEMENT
+      // is not — `Array.prototype.at` is typed `T | undefined`, and `string[]`
+      // admits `[]`. Reading the index explicitly keeps that visible instead of
+      // letting `at(-1)` look like it returns a `string`.
+      //
+      // Non-emptiness is a runtime contract, not a type one: `stageAssistantReply`
+      // always appends exactly one assistant message before this runs. If that
+      // ever stops being true the outcome is `undefined` here, and
+      // `deliverAndRecord` falls back to the content match — degraded, not wrong.
       assistantMessageId = saved.messageIds[saved.messageIds.length - 1];
-      info('[DIAG] saveFullState succeeded', {
-        userId: parsed.userId,
-        savedStatus: nextState.status,
-        newVersion: nextState.version,
-      });
     } catch (err) {
       return this.recoverFromPersistFailure(err, { state, parsed, message }, prisma, retryCount);
     }
@@ -451,12 +489,14 @@ export class StreamMessageService {
     if (!state) {
       const cooldown = await this.checkRestartCooldown(parsed);
       if (cooldown) return { refusal: cooldown };
-      state = await this.startInterview(parsed.userId, prisma);
+      state = await this.startInterview(parsed.userId);
     }
 
     state.pendingMessages.push({ role: 'user', content: parsed.content });
-    await this.resolveUserName(state, parsed.userId, prisma);
-    this.checkTimeoutNudge(state, parsed);
+    await resolveUserName(state, parsed.userId, prisma);
+    // Not awaited: the nudge is a side effect of this turn, not part of it —
+    // the original synchronous method fired the send without waiting either.
+    void maybeNudge(state, parsed, (w, c) => this.sendReply(w, c));
 
     if (state.status === 'PROCESSING') {
       info('Silent resume from interrupted processing', {
@@ -524,8 +564,8 @@ export class StreamMessageService {
   }
 
   /** Create a fresh PENDING interview state for a user with no active one. */
-  private async startInterview(userId: string, prisma?: PrismaClient): Promise<InterviewState> {
-    const templateId = await this.resolveDefaultTemplateId(prisma);
+  private async startInterview(userId: string): Promise<InterviewState> {
+    const templateId = await this.resolveDefaultTemplateId();
     const interviewId = await this.repo.createInterview(userId, templateId);
     return {
       userId,
@@ -551,20 +591,6 @@ export class StreamMessageService {
    * empty. Best-effort: a lookup failure must never abort the conversation, so
    * the error is swallowed deliberately.
    */
-  private async resolveUserName(
-    state: InterviewState,
-    userId: string,
-    prisma?: PrismaClient
-  ): Promise<void> {
-    if (state.userName || !prisma) return;
-    try {
-      state.userName = (await lookupInviteeName(prisma, userId)) ?? state.userName;
-    } catch {
-      // Silently fail userName resolution: the name only personalises the greeting,
-      // and aborting the turn over it would lose the user's actual message.
-    }
-  }
-
   /**
    * Handle a failed `saveFullState` after the graph ran: retry once on a version
    * conflict, log a dead-letter warning when retries are exhausted, and report
@@ -663,7 +689,11 @@ export class StreamMessageService {
       );
     }
 
-    return this.finishWithReply(parsed.sessionWebhook, graphResult.response);
+    return this.finishWithReply(
+      parsed.sessionWebhook,
+      graphResult.response,
+      state.interviewId as string | undefined
+    );
   }
 
   /**
@@ -710,18 +740,14 @@ export class StreamMessageService {
    * Deliver the graph's reply (when the message carried a session webhook) and
    * report success. Shared by the first attempt and the version-conflict retry
    * path so both return the same shape.
-   */
-  /**
-   * Deliver the graph's reply (when the message carried a session webhook) and
-   * record whether it actually reached the user.
    *
-   * Issue #234: the send result used to be DISCARDED. `sendReply` returns false
+   * Issue #234: the send result used to be discarded. `sendReply` returns false
    * for a disallowed webhook host and for a failed HTTP call, and the old body
    * ignored it, so a reply that never left the process still returned
-   * `success: true`. Nothing recorded the failure, and the startup resend — the
-   * only recovery mechanism for a lost reply — had no way to tell a failed send
-   * from a successful one, so it re-sent to EVERY non-terminal interview on
-   * every restart.
+   * `success: true`. Nothing recorded the failure, and the startup resend — which
+   * is the only recovery mechanism for a lost reply — had no way to tell a failed
+   * send from a successful one. It therefore re-sent to EVERY non-terminal
+   * interview on every restart. The outcome is now returned and persisted.
    */
   private async finishWithReply(
     sessionWebhook: string | undefined,
@@ -729,6 +755,10 @@ export class StreamMessageService {
     interviewId?: string,
     messageId?: string
   ): Promise<{ success: boolean; response?: string; error?: string }> {
+    // No webhook means there was no delivery channel — DingTalk only lets us
+    // answer through the session webhook of the message being processed. Record
+    // that as undelivered so the resend can pick it up once credentials or the
+    // channel recover, rather than silently claiming success.
     await deliverAndRecord(this.repo, {
       sessionWebhook,
       response,
@@ -739,54 +769,15 @@ export class StreamMessageService {
     return { success: true, response };
   }
 
-  private checkTimeoutNudge(
-    state: InterviewState,
-    parsed: { userId: string; content: string; sessionWebhook?: string }
-  ): void {
-    const idleMs = idleSinceLastPrompt(state);
-    if (idleMs === null) return;
-
-    const timeoutMs = positiveEnvInt('INTERVIEW_TIMEOUT_HOURS', 1) * 60 * 60 * 1000;
-    if (idleMs < timeoutMs) return;
-
-    if (state.nudgeCount >= positiveEnvInt('INTERVIEW_TIMEOUT_MAX_NUDGES', 3)) {
-      info('Max nudges exceeded, will skip to next question', {
-        userId: parsed.userId,
-        nudgeCount: state.nudgeCount,
-        currentQuestion: state.currentQuestion,
-      });
-      return;
-    }
-
-    this.sendNudge(state, parsed.sessionWebhook);
-    info('Timeout nudge sent', {
-      userId: parsed.userId,
-      nudgeCount: state.nudgeCount,
-      elapsedHours: Math.round(idleMs / (60 * 60 * 1000)),
-    });
-  }
-
-  /**
-   * Send the timeout nudge if the message carries a webhook.
-   *
-   * Fire-and-forget with a swallowed rejection on purpose: the nudge is advisory, so
-   * a failed delivery must not fail the turn that triggered it -- the user's actual
-   * answer is already being processed. `nudgeCount` is incremented here, so a nudge
-   * that could not be delivered still counts against the cap; without that, a broken
-   * webhook would retry the same nudge on every subsequent message.
-   */
-  private sendNudge(state: InterviewState, sessionWebhook: string | undefined): void {
-    const nudgeMsg = '您好，距离上次回复已过去较长时间。您的访谈还在进行中，请继续回答。';
-    if (sessionWebhook) this.sendReply(sessionWebhook, nudgeMsg).catch(() => {});
-    state.nudgeCount++;
-  }
-
-  private async resolveDefaultTemplateId(prisma?: PrismaClient): Promise<string> {
-    if (!prisma) {
+  private async resolveDefaultTemplateId(): Promise<string> {
+    // No fallback construction: the only production entry point
+    // (`processStreamMessage`) injects the repository, so a missing one means a
+    // caller that cannot persist an interview anyway — the safe answer is the
+    // test template, not a second PrismaClient.
+    if (!this.templateRepo) {
       return 'test-template';
     }
-    const repo = new TemplateRepository(prisma);
-    const templates = await repo.findAll();
+    const templates = await this.templateRepo.findAll();
     const published = templates.find((t) => t.status === 'PUBLISHED');
     if (published) return published.id;
     return templates.length > 0 ? templates[0].id : 'test-template';
@@ -804,6 +795,9 @@ export async function processStreamMessage(
   prisma: PrismaClient
 ): Promise<{ success: boolean; response?: string; error?: string }> {
   const repo = new InterviewStateRepository(prisma);
-  const service = new StreamMessageService(repo);
+  // Inject the template repository too: without it the service falls back to
+  // constructing one from `prisma` on the default-template path, which is the
+  // dependency-injection gap Gate 4 reported.
+  const service = new StreamMessageService(repo, new TemplateRepository(prisma));
   return service.processStreamMessage(message, 0, prisma);
 }

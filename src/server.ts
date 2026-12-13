@@ -299,14 +299,14 @@ export function buildContentSecurityPolicy(nonce: string): string {
  * Per-request CSP nonce.
  *
  * **Entropy source: `crypto.randomBytes`** — Node's CSPRNG (`node:crypto`), not
- * `Math.random`. This matters for the security claim: a predictable nonce is
- * equivalent to no nonce, because an attacker who can guess it can tag their own
- * injected script with it. 16 bytes = 128 bits, base64url so it needs no padding
- * and contains only CSP-safe characters.
+ * `Math.random`. A predictable nonce is equivalent to no nonce, because an
+ * attacker who can guess it can tag their own injected script with it. 16 bytes
+ * = 128 bits, base64url so it needs no padding and contains only CSP-safe
+ * characters.
  *
  * (A test asserting five samples differ proves uniqueness, not unpredictability —
- * `Math.random` would pass that too. The guarantee comes from the primitive, and
- * it is stated here so a future refactor cannot quietly downgrade it.)
+ * `Math.random` would pass that. The guarantee comes from the primitive, stated
+ * here so a future refactor cannot quietly downgrade it.)
  */
 function createCspNonce(): string {
   return randomBytes(16).toString('base64url');
@@ -367,7 +367,7 @@ export function addSecurityHeadersHook(
  * caching — they are not nonce-bearing and are the expensive ones.
  *
  * Extracted from the onSend arrow so that function stays a single statement:
- * the `if` pushed it from CCN 1 to 2 and tripped Gate 3's ratchet.
+ * the `if` pushed it past Gate 3's CCN ratchet.
  */
 function applySecurityHeaders(reply: FastifyReply): void {
   if (isHtmlResponse(reply)) reply.header('Cache-Control', 'no-store');
@@ -664,50 +664,91 @@ function scheduleTimeoutSweep(
   return task;
 }
 
+/**
+ * Register the background jobs and return their handles.
+ *
+ * Extracted from `buildApp` (65 lines, Gate 4 `long-function`). The handles are
+ * RETURNED rather than pushed into a caller array so the composition root stays
+ * a sequence of statements and the cleanup set cannot accidentally be populated
+ * by something other than a successfully scheduled job.
+ *
+ * `activeAuditCleanups` is threaded through because both jobs are tracked in the
+ * same in-flight set the shutdown path drains — a sweep still running when
+ * SIGTERM arrives must be awaited, or it writes to a closed connection.
+ */
+function registerScheduledJobs(
+  applicationPrisma: PrismaClient,
+  activeAuditCleanups: Set<Promise<unknown>>
+): Array<ReturnType<typeof cron.schedule>> {
+  const auditCleanup = new AuditCleanupService(applicationPrisma);
+  const timeoutService = new InterviewTimeoutService({
+    repo: new InterviewStateRepository(applicationPrisma),
+    send: (userId, content) => sendTimeoutNudge(userId, content),
+    totalQuestions: (templateId) => totalQuestionsOf(applicationPrisma, templateId),
+  });
+  return [
+    scheduleAuditCleanup(auditCleanup, activeAuditCleanups),
+    scheduleTimeoutSweep(timeoutService, activeAuditCleanups),
+  ];
+}
+
+/**
+ * The resources `buildApp` creates and must hand to the shutdown path.
+ *
+ * One mutable object rather than five locals: the cleanup factory is built
+ * BEFORE the application exists, so its closers have to read the current values
+ * at shutdown rather than capture the `undefined`s present at construction. That
+ * subtlety was implicit in the closure over five separate `let`s; naming the box
+ * makes it explicit.
+ */
+function createOwnedResources() {
+  return {
+    prisma: undefined as PrismaClient | undefined,
+    activeAuditCleanups: new Set<Promise<unknown>>(),
+    activeMessageHandlers: new Set<Promise<unknown>>(),
+    cronTasks: [] as Array<ReturnType<typeof cron.schedule>>,
+    stream: undefined as DingTalkStreamClient | undefined,
+  };
+}
+
+type OwnedResources = ReturnType<typeof createOwnedResources>;
+
+/** Adapt the owned-resource box to the shape `createApplicationCleanup` takes. */
+function createCleanupFor(owned: OwnedResources) {
+  return createApplicationCleanup({
+    activeTasks: owned.activeAuditCleanups,
+    disconnect: async () => {
+      if (owned.prisma) await owned.prisma.$disconnect();
+    },
+    getScheduledTasks: () => owned.cronTasks,
+    getStream: () => owned.stream,
+    messageTasks: owned.activeMessageHandlers,
+  });
+}
+
 export async function buildApp(options: BuildAppOptions = {}) {
   const fastify = (options.fastifyFactory ?? createFastify)({
     logger: createLoggerConfig(NODE_ENV === 'production'),
   });
-  let prisma: PrismaClient | undefined;
-  const activeAuditCleanups = new Set<Promise<unknown>>();
-  const activeMessageHandlers = new Set<Promise<unknown>>();
-  const cronTasks: Array<ReturnType<typeof cron.schedule>> = [];
-  let applicationStream: DingTalkStreamClient | undefined;
-  const cleanup = createApplicationCleanup({
-    activeTasks: activeAuditCleanups,
-    disconnect: async () => {
-      if (prisma) await prisma.$disconnect();
-    },
-    getScheduledTasks: () => cronTasks,
-    getStream: () => applicationStream,
-    messageTasks: activeMessageHandlers,
-  });
-  fastify.addHook('onClose', cleanup);
+  // Mutable box handed to the cleanup factory: it is created before the app
+  // exists, so the closers read the CURRENT prisma/stream/cron values at
+  // shutdown time rather than the undefined values present at construction.
+  const owned = createOwnedResources();
+  fastify.addHook('onClose', createCleanupFor(owned));
 
   try {
     registerBodyParsers(fastify);
     await registerViewPlugins(fastify);
 
     const applicationPrisma = (options.prismaFactory ?? createPrismaClient)();
-    prisma = applicationPrisma;
+    owned.prisma = applicationPrisma;
     const deps = buildRouteDeps(applicationPrisma);
 
     await registerSecurityPlugins(fastify, applicationPrisma);
     await registerObservability(fastify);
     await registerAdminAndRateLimit(fastify);
 
-    const auditCleanup = new AuditCleanupService(applicationPrisma);
-    cronTasks.push(scheduleAuditCleanup(auditCleanup, activeAuditCleanups));
-    cronTasks.push(
-      scheduleTimeoutSweep(
-        new InterviewTimeoutService({
-          repo: new InterviewStateRepository(applicationPrisma),
-          send: (userId, content) => sendTimeoutNudge(userId, content),
-          totalQuestions: (templateId) => totalQuestionsOf(applicationPrisma, templateId),
-        }),
-        activeAuditCleanups
-      )
-    );
+    owned.cronTasks.push(...registerScheduledJobs(applicationPrisma, owned.activeAuditCleanups));
 
     await registerApiRoutes(fastify, deps, createVerifyApiKey(applicationPrisma));
 
@@ -715,9 +756,9 @@ export async function buildApp(options: BuildAppOptions = {}) {
       fastify,
       prisma: applicationPrisma,
       lifecycle: {
-        activeMessageHandlers,
+        activeMessageHandlers: owned.activeMessageHandlers,
         ownStream: (stream: DingTalkStreamClient) => {
-          applicationStream = stream;
+          owned.stream = stream;
         },
       },
     };
@@ -756,30 +797,32 @@ function isDingTalkConfigured(): boolean {
  *
  * Issue #234: the old check was `status ∈ {ACTIVE, PROCESSING}` and nothing else,
  * so every restart re-sent to every in-progress interview — measured on a real
- * v1.11.21 → v1.19.3 upgrade, two interviewees were disturbed by one deploy, and
- * the same would happen on every container rebuild. The decision is now a named
- * predicate so it can be tested without a database, and so the reasons NOT to
- * re-send are visible in one place.
+ * v1.11.21 → v1.19.3 upgrade, two interviewees were disturbed by one deploy,
+ * and the same would happen on every container rebuild. The function is now a
+ * named predicate so the decision can be tested without a database, and so the
+ * three reasons NOT to re-send are visible in one place.
  *
  * Exported for the regression test: a wrong default here is an outbound message
  * to a real person, which is not something to verify by reading.
  */
 export function shouldResendOnStartup(iv: StalledInterview): boolean {
   const lastMsg = iv.messages[0];
-  // Nothing to re-send, or the conversation is waiting on the USER — re-sending
-  // an assistant message that does not exist at the tail would be inventing one.
+  // Nothing to re-send, or the conversation is waiting on the USER (the last
+  // turn was theirs) — re-sending an assistant message that does not exist at
+  // the tail would be inventing one.
   if (!lastMsg || lastMsg.role !== 'assistant') {
     return false;
   }
   // Delivery is positively known: DingTalk accepted this message. Re-sending
-  // would duplicate a reply the user already has, which is the exact harm in #234.
+  // would duplicate a reply the user already has, which is the exact harm in
+  // #234. `delivered === true` only ever comes from an observed send result.
   if (lastMsg.delivered === true) {
     return false;
   }
   // `delivered === false` (the send failed) and `delivered == null` (unknown:
-  // rows written before the column existed, or the outcome could not be recorded)
-  // both reach here. Unknown is treated as "worth re-sending", the conservative
-  // direction — a duplicate is recoverable, a lost reply is not.
+  // rows written before the column existed, or the outcome could not be
+  // recorded) both reach here. Unknown is treated as "worth re-sending", the
+  // conservative direction — a duplicate is recoverable, a lost reply is not.
   return true;
 }
 
@@ -792,7 +835,7 @@ function resendLastAssistantMessage(sender: DingTalkMessageSender, iv: StalledIn
     interviewId: iv.id,
     userId: iv.userId,
     // Which of the two reasons (failed vs unknown) selected this interview —
-    // without it, a report of "still re-sending" cannot be triaged.
+    // without it, a future report of "still re-sending" cannot be triaged.
     deliveryKnownFailed: lastMsg.delivered === false,
   });
   sender.sendTextMessage([iv.userId], lastMsg.content).catch((e: unknown) => {
@@ -808,6 +851,9 @@ async function resendUnsentMessages(prisma: PrismaClient): Promise<void> {
   const stalledInterviews = await fetchStalledInterviews(prisma);
   // Filter first, then send: the sweep is "for each interview that still needs
   // it", which reads as one selection rather than a loop with a `continue`.
+  // Keeps this function at CCN 1 — Gate 3's ratchet rejected the earlier
+  // for/if version at CCN 3 against a recorded baseline of 2, and a baseline is
+  // a debt ledger, not a knob to turn up.
   const needing = stalledInterviews.filter(shouldResendOnStartup);
   for (const iv of needing) {
     resendLastAssistantMessage(sender, iv);

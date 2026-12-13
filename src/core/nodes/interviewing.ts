@@ -271,79 +271,103 @@ export async function interviewingNode(
   const content = await loadTemplateContent(state.templateId, input.prisma);
   const currentQ = state.currentQuestion;
   const currentQuestion = content.questions[currentQ] || '请根据用户的回答进行追问或总结。';
-
-  const newResponses = [
-    ...state.responses,
-    {
-      questionId: `q${currentQ}`,
-      content: input.content,
-      // A non-zero followupCount means the previous turn re-asked this question,
-      // so this message answers the follow-up, not the question itself. Marking
-      // everything `false` made follow-up answers indistinguishable from primary
-      // ones in the report and in the export.
-      isFollowup: state.followupCount > 0,
-      followupDepth: state.followupCount,
-    },
-  ];
+  const newResponses = [...state.responses, answerRecord(currentQ, state, input.content)];
 
   try {
-    const nextQuestion = content.questions[currentQ + 1];
-    const smartResult = await generateSmartResponse(
+    return await advanceConversation(
       state,
-      input.content,
+      content,
+      currentQ,
       currentQuestion,
-      nextQuestion,
-      content.llmPromptTemplate,
-      currentQ >= content.questions.length - 1,
-      content.questions.length
+      input.content,
+      newResponses
     );
-
-    info('Smart response generated', {
-      currentQ,
-      action: smartResult.action,
-      response: smartResult.response.substring(0, 50),
-    });
-
-    info('[DIAG] routeAction input', {
-      action: smartResult.action,
-      shouldEndInterview: smartResult.shouldEndInterview,
-      followupCount: state.followupCount,
-      maxFollowups: state.maxFollowups,
-      currentQ,
-      totalQuestions: content.questions.length,
-      isLastQuestion: currentQ >= content.questions.length - 1,
-    });
-
-    const handled = routeAction({
-      initialAction: smartResult.action,
-      followupCount: state.followupCount,
-      maxFollowups: state.maxFollowups,
-      currentQ,
-      totalQuestions: content.questions.length,
-      smartResponse: smartResult.response,
-      opts: {
-        closingMessage: content.closingMessage,
-        shouldEndInterview: smartResult.shouldEndInterview,
-        nextQuestion,
-      },
-    });
-
-    info('[DIAG] routeAction result', {
-      handledStatus: handled.status,
-      handledShouldContinue: handled.shouldContinue,
-      handledCurrentQ: handled.currentQuestion,
-    });
-
-    return {
-      responses: newResponses,
-      ...handled,
-      response: withTurnProgress(handled, content.questions.length),
-    };
   } catch (e) {
+    // A failed LLM call must not lose the answer: the response is still recorded
+    // and the turn falls back to the next question below.
     info('Smart response generation failed, falling back to next question', {
       error: e instanceof Error ? e.message : String(e),
     });
   }
 
   return buildFallbackResponse(content, currentQ, newResponses);
+}
+
+/**
+ * One answer, labelled with whether it answers the question or a follow-up.
+ *
+ * A non-zero `followupCount` means the previous turn re-asked this question, so
+ * the message answers the follow-up, not the question itself. Marking everything
+ * `false` made follow-up answers indistinguishable from primary ones in the
+ * report and in the export.
+ */
+function answerRecord(
+  currentQ: number,
+  state: InterviewState,
+  content: string
+): InterviewState['responses'][number] {
+  return {
+    questionId: `q${currentQ}`,
+    content,
+    isFollowup: state.followupCount > 0,
+    followupDepth: state.followupCount,
+  };
+}
+
+/**
+ * Ask the LLM what to do with this answer and apply the routing decision.
+ *
+ * Extracted from `interviewingNode` (83 lines, Gate 4 `long-function`). The
+ * three `[DIAG]` info logs that used to bracket this were leftover debugging
+ * from the v1.8.0 COMPLETED-status fix: they dumped the whole routing input and
+ * output at `info` level on EVERY turn, which is production log noise, and
+ * nothing asserted on them. The one log worth keeping — the action chosen — is
+ * still emitted.
+ */
+async function advanceConversation(
+  state: InterviewState,
+  content: TemplateContent,
+  currentQ: number,
+  currentQuestion: string,
+  answer: string,
+  newResponses: InterviewState['responses']
+): Promise<Partial<InterviewState> & NodeOutput> {
+  const nextQuestion = content.questions[currentQ + 1];
+  const isLastQuestion = currentQ >= content.questions.length - 1;
+
+  const smartResult = await generateSmartResponse(
+    state,
+    answer,
+    currentQuestion,
+    nextQuestion,
+    content.llmPromptTemplate,
+    isLastQuestion,
+    content.questions.length
+  );
+
+  info('Smart response generated', {
+    currentQ,
+    action: smartResult.action,
+    response: smartResult.response.substring(0, 50),
+  });
+
+  const handled = routeAction({
+    initialAction: smartResult.action,
+    followupCount: state.followupCount,
+    maxFollowups: state.maxFollowups,
+    currentQ,
+    totalQuestions: content.questions.length,
+    smartResponse: smartResult.response,
+    opts: {
+      closingMessage: content.closingMessage,
+      shouldEndInterview: smartResult.shouldEndInterview,
+      nextQuestion,
+    },
+  });
+
+  return {
+    responses: newResponses,
+    ...handled,
+    response: withTurnProgress(handled, content.questions.length),
+  };
 }
