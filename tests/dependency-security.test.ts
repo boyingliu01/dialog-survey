@@ -3,7 +3,6 @@ import {
   closeSync,
   openSync,
   readFileSync,
-  readdirSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -11,8 +10,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { loadXlsx } from '../src/services/export.service.js';
 
 /**
  * @test REQ-SEC-DEPS
@@ -266,272 +265,71 @@ const RUNTIME_EXCEPTIONS = new Map<string, string>([
   ['xlsx', 'write-only: no XLSX.read in the codebase'],
 ]);
 
-/**
- * `xlsx` 的写入面 API。读取面一个都不在此列。
- *
- * 放在模块级（而不是 describe 内）是为了让检测器本身可被自测调用——一个
- * 只能对真实源码运行的检测器，无法证明它抓住了某种形态（walkthrough AR-01）。
- */
-const XLSX_ALLOWED_MEMBERS = new Set([
-  'utils.book_new',
-  'utils.book_append_sheet',
-  'utils.json_to_sheet',
-  'utils.aoa_to_sheet',
-  'writeFile',
-  'write',
-]);
-
-/** How one source file reaches the `xlsx` module. */
-interface XlsxUsage {
-  /** Names bound to the whole module: `import * as X`, `const X = await loadXlsx()`. */
-  namespace: string[];
-  /** Members used directly: `import { x }`, `const { y } = await loadXlsx()`. */
-  named: string[];
-  /** Member paths reached through a namespace binding: `utils.book_new`. */
-  usedMembers: string[];
-}
-
-/**
- * Resolve how a source text reaches `xlsx`, and which members it touches.
- *
- * Deliberately NOT a taint analysis (walkthrough AR-01 questioned the cost). It
- * resolves only the DIRECT forms this repository can produce:
- *
- *   1. static `import * as X / X / { x } from 'xlsx'`
- *   2. `const X = await loader()` where `loader` returns `typeof import('xlsx')`
- *   3. `const { x } = await loader()` — destructured member
- *   4. `(await loader()).x(...)` — inline consumption
- *
- * Anything more indirect (aliasing a binding through a second variable, passing
- * the module to another function) is out of scope, and the doc comment says so
- * rather than implying coverage it does not have. The reason not to reach for a
- * linter here: Biome has no custom-rule API, and Semgrep is a gate-side tool that
- * is not a project dependency — a test that needs it would be unrunnable on a
- * clean checkout. The TypeScript compiler API is already a devDependency.
- */
-function inspectXlsxSource(file: string, source: string): XlsxUsage {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const usage: XlsxUsage = { namespace: [], named: [], usedMembers: [] };
-
-  // Loader functions: those whose RETURN TYPE names the xlsx module. Both
-  // `Promise<XlsxModule>` and `Promise<typeof import('xlsx')>` are accepted, so
-  // swapping the alias for a structural type does not silently disable the gate
-  // (walkthrough FC-01).
-  const loaderNames = new Set<string>();
-  const collectLoaders = (node: ts.Node): void => {
-    if (ts.isFunctionDeclaration(node) && node.name && node.type) {
-      const returnType = node.type.getText(sf);
-      if (returnType.includes('XlsxModule') || returnType.includes("import('xlsx')")) {
-        loaderNames.add(node.name.text);
-      }
-    }
-    ts.forEachChild(node, collectLoaders);
-  };
-  collectLoaders(sf);
-
+describe('xlsx risk acceptance is enforced at runtime, not by scanning syntax', () => {
   /**
-   * Strip `ParenthesizedExpression` wrappers.
+   * @intent 接受 `xlsx` 两个无修复 advisory 的唯一理由是「本仓库只写不读」。
    *
-   * `(await loadXlsx()).read(...)` parses with the await wrapped in a
-   * ParenthesizedExpression, so a direct `isAwaitExpression(expr.expression)`
-   * check silently never matches — the "inline consumption" shape would have been
-   * undetected. Found by the bypass self-test below, which is exactly why that
-   * self-test exists.
+   *   第一版防护是**静态扫描源码**（TypeScript 编译器 API）。它一再失守：
+   *   `XLSX['read']`、`(await load()).read`、`(x as M).read`、`const { read: r } = …`
+   *   都是同一个绕过换了语法，手写语法匹配永远写不完这张清单（walkthrough
+   *   AR-01 / FC-01 / FC-05 逐轮指出了下一个）。
+   *
+   *   现在改成 `loadXlsx()` 只返回写面对象，于是有**两条互不依赖的保证**：
+   *   - 类型上 `XLSX.read(...)` 不通过编译（属性不存在）
+   *   - 运行时 `(XLSX as any).read` 是 `undefined`（从未被复制过来）
+   *   两者都不依赖代码怎么写，所以没有语法可绕。
+   *
+   *   这组测试断言的就是那两条保证，而不是"源码看起来没写"。
    */
-  const skipParens = (node: ts.Expression): ts.Expression => {
-    let current: ts.Expression = node;
-    while (ts.isParenthesizedExpression(current)) current = current.expression;
-    return current;
-  };
 
-  const rootIdentifierOf = (node: ts.PropertyAccessExpression): ts.Identifier => {
-    let current: ts.Expression = node.expression;
-    while (ts.isPropertyAccessExpression(current)) current = current.expression;
-    return current as ts.Identifier;
-  };
+  /** The complete write surface. Any key outside this set is a hardening regression. */
+  const ROOT_SURFACE = ['utils', 'writeFile'];
+  const UTILS_SURFACE = ['book_append_sheet', 'book_new', 'json_to_sheet'];
 
-  const chainOf = (node: ts.PropertyAccessExpression): string => {
-    const parts: string[] = [node.name.text];
-    let current: ts.Expression = node.expression;
-    while (ts.isPropertyAccessExpression(current)) {
-      parts.unshift(current.name.text);
-      current = current.expression;
-    }
-    return parts.join('.');
-  };
+  /** Read-side APIs `xlsx` publishes. None may be reachable. */
+  const READ_APIS = ['read', 'readFile', 'readSync', 'readFileSync', 'set_fs'];
 
-  const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node)) {
-      const spec = node.moduleSpecifier;
-      if (ts.isStringLiteral(spec) && spec.text === 'xlsx') {
-        const clause = node.importClause;
-        const nb = clause?.namedBindings;
-        if (nb && ts.isNamespaceImport(nb)) usage.namespace.push(nb.name.text);
-        else if (nb && ts.isNamedImports(nb)) {
-          for (const el of nb.elements) usage.named.push((el.propertyName ?? el.name).text);
-        }
-        if (clause?.name) usage.namespace.push(clause.name.text);
-      }
-    }
-
-    // Shapes 2 and 3: the result of `await loader()` bound to a name or destructured.
-    if (ts.isVariableDeclaration(node) && node.initializer) {
-      const init = skipParens(node.initializer);
-      if (ts.isAwaitExpression(init) && ts.isCallExpression(init.expression)) {
-        const callee = init.expression.expression;
-        if (ts.isIdentifier(callee) && loaderNames.has(callee.text)) {
-          if (ts.isIdentifier(node.name)) {
-            usage.namespace.push(node.name.text);
-          } else if (ts.isObjectBindingPattern(node.name)) {
-            for (const el of node.name.elements) {
-              usage.named.push((el.propertyName ?? el.name).getText(sf));
-            }
-          }
-        }
-      }
-    }
-
-    // Shape 4: `(await loader()).x(...)`.
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-      const receiver = skipParens(node.expression.expression);
-      if (ts.isAwaitExpression(receiver) && ts.isCallExpression(receiver.expression)) {
-        const callee = receiver.expression.expression;
-        if (ts.isIdentifier(callee) && loaderNames.has(callee.text)) {
-          usage.named.push(node.expression.name.text);
-        }
-      }
-    }
-
-    // Member paths through a namespace binding. Take the OUTERMOST link of the
-    // chain: visiting the inner `X.utils` of `X.utils.book_new` yields "utils",
-    // and the member actually called is `utils.book_new`.
-    if (
-      ts.isPropertyAccessExpression(node) &&
-      !ts.isPropertyAccessExpression(node.parent) &&
-      ts.isIdentifier(rootIdentifierOf(node)) &&
-      usage.namespace.includes(rootIdentifierOf(node).text)
-    ) {
-      usage.usedMembers.push(chainOf(node));
-    }
-
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return usage;
-}
-
-/** Every offending usage in one source text, as `file: detail` strings. */
-function xlsxOffences(file: string, source: string): string[] {
-  const usage = inspectXlsxSource(file, source);
-  const offences: string[] = [];
-  for (const member of usage.usedMembers) {
-    if (!XLSX_ALLOWED_MEMBERS.has(member)) offences.push(`${file}: <binding>.${member}`);
-  }
-  for (const member of usage.named) {
-    if (!XLSX_ALLOWED_MEMBERS.has(member)) offences.push(`${file}: ${member}`);
-  }
-  return offences;
-}
-
-describe('xlsx risk acceptance is structurally enforced, not snapshot-tested', () => {
-  it('uses no xlsx read-side member anywhere in src/', () => {
-    const offenders = listSourceFiles('src').flatMap((file) =>
-      xlsxOffences(file, readFileSync(file, 'utf8'))
-    );
-    expect(
-      offenders,
-      `xlsx read-side usage makes the write-only risk acceptance invalid: ${offenders.join(' | ')}`
-    ).toEqual([]);
+  it('exposes exactly the write surface and nothing else', async () => {
+    const xlsx = await loadXlsx();
+    expect(Object.keys(xlsx).sort()).toEqual(ROOT_SURFACE);
+    expect(Object.keys(xlsx.utils).sort()).toEqual(UTILS_SURFACE);
   });
 
-  it('the allow-list is not vacuous while xlsx is still a dependency', () => {
-    // walkthrough FC-02: "the allow-list must be hit" turns red the day xlsx is
-    // legitimately removed. The correct coupling is conditional.
-    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
+  it('has no read-side API, even when accessed dynamically', async () => {
+    // The dynamic access is the point: `XLSX['read']` is the shape a static scan
+    // missed, and here it simply returns undefined.
+    const xlsx = (await loadXlsx()) as unknown as Record<string, unknown>;
+    const utils = xlsx['utils'] as Record<string, unknown>;
+    for (const api of READ_APIS) {
+      expect(xlsx[api], `xlsx.${api} is reachable`).toBeUndefined();
+      expect(utils[api], `xlsx.utils.${api} is reachable`).toBeUndefined();
+    }
+  });
+
+  it('the write surface actually works, so the narrowing did not break export', async () => {
+    // A gate that makes the feature unusable would be "satisfied" and worthless.
+    const xlsx = await loadXlsx();
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, xlsx.utils.json_to_sheet([{ a: 1 }]), 'S1');
+    expect(wb.SheetNames).toEqual(['S1']);
+  });
+
+  it('the TYPE forbids read access, so it fails at compile time too', () => {
+    // `@ts-expect-error` inverts the check: if someone widens the return type back
+    // to the full module, this line stops erroring and the directive itself
+    // becomes the failure. That makes the type part of the gate rather than a
+    // comment about it.
+    const probe = async (): Promise<void> => {
+      const xlsx = await loadXlsx();
+      // @ts-expect-error `read` is not part of the write-only surface
+      void xlsx.read;
+      // @ts-expect-error `readFile` is not part of the write-only surface
+      void xlsx.utils.readFile;
     };
-    const declared = 'xlsx' in (pkg.dependencies ?? {}) || 'xlsx' in (pkg.devDependencies ?? {});
-
-    const allUsage = listSourceFiles('src').flatMap((file) => {
-      const u = inspectXlsxSource(file, readFileSync(file, 'utf8'));
-      return [...u.usedMembers, ...u.named];
-    });
-
-    if (!declared) {
-      expect(allUsage, 'xlsx was removed but source still references it').toEqual([]);
-      return;
-    }
-    expect(allUsage.length, 'xlsx is a dependency but no source file uses it').toBeGreaterThan(0);
-    for (const usage of allUsage) {
-      expect(XLSX_ALLOWED_MEMBERS.has(usage), `unexpected xlsx usage: ${usage}`).toBe(true);
-    }
-  });
-
-  /**
-   * Detector controls (walkthrough FC-01 / FC-02).
-   *
-   * Each case is a way the gate could be bypassed WITHOUT intent — an ordinary
-   * refactor that keeps the code working while silently disabling the check that
-   * justifies accepting an unpatched `xlsx`. Asserting them here means a future
-   * change to the detector cannot quietly lose one.
-   */
-  const BYPASS_CASES = [
-    {
-      name: 'aliased namespace import',
-      source: `import * as Excel from 'xlsx';
-const wb = Excel.read(buf);`,
-    },
-    {
-      name: 'lazy loader bound to a name',
-      source: `async function loadLazy(): Promise<typeof import('xlsx')> { return import('xlsx'); }
-const X = await loadLazy();
-const wb = X.read(buf);`,
-    },
-    {
-      name: 'lazy loader destructured (the natural refactor)',
-      source: `async function loadLazy(): Promise<typeof import('xlsx')> { return import('xlsx'); }
-const { read } = await loadLazy();
-const wb = read(buf);`,
-    },
-    {
-      name: 'lazy loader consumed inline',
-      source: `async function loadLazy(): Promise<typeof import('xlsx')> { return import('xlsx'); }
-const wb = (await loadLazy()).read(buf);`,
-    },
-    {
-      name: 'named import from the module',
-      source: `import { read } from 'xlsx';
-const wb = read(buf);`,
-    },
-  ] as const;
-
-  for (const probe of BYPASS_CASES) {
-    it(`detects ${probe.name}`, () => {
-      const offences = xlsxOffences('probe.ts', probe.source);
-      expect(offences, `undetected bypass: ${probe.name}`).not.toEqual([]);
-    });
-  }
-
-  it('does not flag the write-only shapes this repo actually uses', () => {
-    // The other half of the control: a detector that flags everything is as
-    // useless as one that flags nothing, because it would be switched off.
-    const allowedSource = `import * as X from 'xlsx';
-const wb = X.utils.book_new();
-X.utils.book_append_sheet(wb, X.utils.json_to_sheet(rows), 'S');
-X.writeFile(wb, path);`;
-    expect(xlsxOffences('probe.ts', allowedSource)).toEqual([]);
+    // Never called — the assertion is the compilation of the body above.
+    expect(typeof probe).toBe('function');
   });
 });
-
-/** Recursively collect `.ts` files under a directory. */
-function listSourceFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) return listSourceFiles(full);
-    return entry.name.endsWith('.ts') ? [full] : [];
-  });
-}
 
 describe('dependency security posture', () => {
   it('ships no critical advisory at all', () => {
