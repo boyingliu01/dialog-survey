@@ -472,14 +472,19 @@
             {% if interview.status != 'COMPLETED' and interview.status != 'CANCELLED' and (interview.sendStatus == 'SENT' or interview.sendStatus == 'DELIVERED') %}
             <button
               type="button"
-              onclick="htmx.ajax('POST', '/api/plans/{{ plan.id }}/remind', { swap: 'none', values: { interviewId: '{{ interview.id }}' } }).then(function(xhr){ if(xhr.xhr && xhr.xhr.status>=200 && xhr.xhr.status<300){ htmx.ajax('GET','/admin/content/plans/{{ plan.id }}','#main-content'); } else { alert('提醒发送失败'); } })"
+              data-action="remind"
+              data-plan-id="{{ plan.id }}"
+              data-interview-id="{{ interview.id }}"
               class="text-xs text-amber-600 hover:underline"
             >提醒</button>
             {% endif %}
             {% if interview.status != 'COMPLETED' %}
             <button
               type="button"
-              onclick="if(confirm('确认删除成员 {{ interview.userId }}？')){ htmx.ajax('DELETE', '/api/plans/{{ plan.id }}/members/{{ interview.id }}', { swap: 'none' }).then(function(xhr){ if(xhr.xhr && xhr.xhr.status>=200 && xhr.xhr.status<300){ htmx.ajax('GET','/admin/content/plans/{{ plan.id }}','#main-content'); } else { alert('删除失败'); } }) }"
+              data-action="remove-member"
+              data-plan-id="{{ plan.id }}"
+              data-interview-id="{{ interview.id }}"
+              data-user-id="{{ interview.userId }}"
               class="text-xs text-red-600 hover:underline"
             >删除</button>
             {% endif %}
@@ -491,3 +496,38 @@
   </div>
 </div>
 {% endif %}
+
+<script nonce="{{ cspNonce }}">
+// CSP Level 3: a nonce in script-src makes the browser IGNORE 'unsafe-inline'
+// for script elements AND for inline event-handler attributes such as onclick.
+// These two actions were inline onclick strings; they bind here by delegation on
+// data-* attributes, which are plain markup and unaffected by CSP.
+(function () {
+  function refresh(planId, xhr, failureText) {
+    if (xhr && xhr.xhr && xhr.xhr.status >= 200 && xhr.xhr.status < 300) {
+      htmx.ajax('GET', '/admin/content/plans/' + planId, '#main-content');
+    } else {
+      alert(failureText);
+    }
+  }
+  document.addEventListener('click', function (e) {
+    var el = e.target && e.target.closest && e.target.closest('[data-action]');
+    if (!el) return;
+    var planId = el.dataset.planId;
+    var interviewId = el.dataset.interviewId;
+    if (el.dataset.action === 'remind') {
+      htmx
+        .ajax('POST', '/api/plans/' + planId + '/remind', {
+          swap: 'none',
+          values: { interviewId: interviewId },
+        })
+        .then(function (xhr) { refresh(planId, xhr, '提醒发送失败'); });
+    } else if (el.dataset.action === 'remove-member') {
+      if (!confirm('确认删除成员 ' + el.dataset.userId + '？')) return;
+      htmx
+        .ajax('DELETE', '/api/plans/' + planId + '/members/' + interviewId, { swap: 'none' })
+        .then(function (xhr) { refresh(planId, xhr, '删除失败'); });
+    }
+  });
+})();
+</script>

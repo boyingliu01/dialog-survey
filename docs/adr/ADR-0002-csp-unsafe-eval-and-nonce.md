@@ -93,6 +93,54 @@ nonce 的正确性由**两层**测试覆盖，缺一不可：
 改成别的值会让它变红），但**客户端侧的动态注入不在本 ADR 的防护范围内** ——
 那需要 Trusted Types 或完整的 Alpine CSP 迁移，见迁移路径。
 
+## nonce 方案的三项硬约束（走查 FC-01 / FC-03 / FC-04）
+
+加 nonce 不只是加一个指令。它同时要求三件事，缺任何一件都会**静默破坏功能**：
+
+### 1. 熵源必须是 CSPRNG（FC-01）
+
+`createCspNonce()` 用 `crypto.randomBytes(16)`（Node 的 CSPRNG），**不是 `Math.random`**。
+理由：可预测的 nonce 等于没有 nonce——攻击者猜中它就能给自己的注入脚本打上同一标签。
+
+「5 次采样互不相同」**不能**证明不可预测性（`Math.random` 也能通过）。保证来自原语本身，
+因此这句话写在函数注释里，防止后续重构悄悄降级。
+
+### 2. 内联事件处理器会一并失效（FC-03）
+
+CSP Level 3 下 `script-src` 出现 nonce 时，`'unsafe-inline'` 对 **`<script>` 元素**和
+**内联事件处理器属性**（`onclick` / `onchange` …）**都**失效。这类属性无法携带 nonce。
+
+本仓库原有 **5 处 `onclick`**：
+
+| 文件 | 原写法 | 现写法 |
+|------|--------|--------|
+| `views/reports/detail.njk` | `onclick="reanalyzeInterview(id)"` | `data-action="reanalyze" data-interview-id` |
+| `views/reports/index.njk` | `onclick="applyFilters()"` | `data-action="apply-filters"` |
+| `views/admin/content/report-detail.njk` | `onclick="reanalyzeInterview(id)"` | 同上 |
+| `views/admin/content/plan-detail.njk` | `onclick="htmx.ajax('POST', .../remind, ...)"` | `data-action="remind"` + 委托 |
+| `views/admin/content/plan-detail.njk` | `onclick="if(confirm(...)) htmx.ajax('DELETE', ...)"` | `data-action="remove-member"` + 委托 |
+
+全部改为 `data-*` 属性 + 事件委托，绑定在**已带 nonce 的 `<script>` 块**里
+（`plan-detail.njk` 原本没有 script 块，新增了一个带 nonce 的）。
+`tests/csp-header.test.ts` 现在会扫描 `src/views/**/*.njk`，任何 `on<event>=` 属性都会让它失败
+——**最初的实现只检查 `<script>` 标签，所以 5 个按钮静默失效而测试全绿**。
+
+### 3. HTML 不能被缓存（FC-04）
+
+nonce 是**每请求**的。如果页面被浏览器/代理/CDN 缓存，重放的旧 HTML 带着昨天的 nonce，
+而响应头宣告的是今天的——浏览器会拦掉页面上的每一个脚本，**整页失效且无任何日志**。
+
+因此 `addSecurityHeadersHook` 对 `content-type: text/html` 的响应加：
+
+```
+Cache-Control: no-store
+```
+
+用 `no-store` 而非 `no-cache`：后者仍允许存储，一旦跳过再验证就会重放。
+作用范围仅 HTML——`/js`、`/css` 静态资源不带 nonce，保留正常缓存。
+
+有一条测试断言该头存在，并用变异验证过（移除 `no-store` → 测试变红）。
+
 ## 后果
 
 - 优点：注入脚本被拦；CSP 值从此有测试锁定，回退会立即变红。

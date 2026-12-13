@@ -8,7 +8,7 @@
     <div><label class="block text-xs text-gray-500 mb-1">计划</label><select id="filter-plan" class="border rounded px-3 py-1.5 text-sm"><option value="">全部</option>{% for p in plans or [] %}<option value="{{ p.id }}" {% if filters and filters.planId == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
     <div><label class="block text-xs text-gray-500 mb-1">模板</label><select id="filter-template" class="border rounded px-3 py-1.5 text-sm"><option value="">全部</option>{% for t in templates or [] %}<option value="{{ t.id }}" {% if filters and filters.templateId == t.id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></div>
     <div><label class="block text-xs text-gray-500 mb-1">状态</label><select id="filter-status" class="border rounded px-3 py-1.5 text-sm"><option value="">全部</option><option value="COMPLETED" {% if filters and filters.status == 'COMPLETED' %}selected{% endif %}>已完成</option><option value="ACTIVE" {% if filters and filters.status == 'ACTIVE' %}selected{% endif %}>进行中</option><option value="PENDING" {% if filters and filters.status == 'PENDING' %}selected{% endif %}>待访谈</option></select></div>
-    <button onclick="applyFilters()" class="px-4 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700">筛选</button>
+    <button data-action="apply-filters" class="px-4 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700">筛选</button>
   </div>
 </div>
 
@@ -52,5 +52,14 @@ function applyFilters() {
   if (status) url += 'status=' + status;
   window.location.href = url;
 }
+
+// CSP Level 3: a nonce in script-src makes the browser IGNORE 'unsafe-inline'
+// for script elements AND for inline event-handler attributes such as onclick.
+// Handlers bind via delegation on data-* attributes, which are plain markup.
+document.addEventListener('click', function (e) {
+  var el = e.target && e.target.closest && e.target.closest('[data-action]');
+  if (!el) return;
+  if (el.dataset.action === 'apply-filters') applyFilters();
+});
 </script>
 {% endblock %}

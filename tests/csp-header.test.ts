@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildContentSecurityPolicy } from '../src/server.js';
+import { addSecurityHeadersHook, buildContentSecurityPolicy } from '../src/server.js';
 
 /**
  * @test ISSUE-125
@@ -22,12 +22,18 @@ const NONCE_SAMPLE_SIZE = 5;
  * the CSP through a real `app.inject()` (rather than the pure builder alone)
  * is what proves the nonce actually reaches the header.
  */
+/**
+ * Mount the PRODUCTION header hook with a fixed nonce.
+ *
+ * This used to replicate the hook body — the same trap as the original bug: a
+ * copy can never disagree with production, so the `no-store` assertion below
+ * passed against a helper that emitted no `no-store` at all. The real
+ * `addSecurityHeadersHook` takes a nonce factory for exactly this purpose.
+ */
 function attachCsp(app: FastifyInstance, nonce: string): void {
   // A reference type must be decorated through the getter/setter interface:
-  // Fastify refuses a bare object ("is a reference type"), and a plain factory
-  // function is rejected by the TYPE because it cannot tell per-request objects
-  // from one shared one. A fresh object per reply is exactly what @fastify/view
-  // expects here.
+  // Fastify refuses a bare object, and a plain factory function is rejected by
+  // the TYPE because it cannot tell per-request objects from one shared one.
   const localsByReply = new WeakMap<object, Record<string, unknown>>();
   app.decorateReply('locals', {
     getter(this: FastifyReply) {
@@ -39,19 +45,7 @@ function attachCsp(app: FastifyInstance, nonce: string): void {
       return store;
     },
   });
-  app.addHook('onRequest', (_req, reply, done) => {
-    reply.locals.cspNonce = nonce;
-    done();
-  });
-  app.addHook('onSend', (_req, reply, payload, done) => {
-    setCspHeader(reply);
-    done(null, payload);
-  });
-}
-
-/** Same one-liner the production onSend hook performs. */
-function setCspHeader(reply: FastifyReply): void {
-  reply.header('Content-Security-Policy', buildContentSecurityPolicy(reply.locals.cspNonce ?? ''));
+  addSecurityHeadersHook(app, () => nonce);
 }
 
 async function cspHeaderFor(nonce: string): Promise<string> {
@@ -98,6 +92,26 @@ function nonceLessScripts(source: string, file: string): string[] {
 }
 
 describe('Content-Security-Policy (issue #125 regression)', () => {
+  it('emits the complete header string, pinned verbatim', () => {
+    // FC-02: asserting individual directives cannot catch a REGRESSION IN
+    // ORDERING or a silently dropped fallback. The whole serialized value is
+    // pinned here so any change to it — a reordered source, a missing directive,
+    // a nonce appearing in the wrong policy — has to be an intentional edit.
+    expect(buildContentSecurityPolicy('NONCE')).toBe(
+      [
+        "default-src 'self'",
+        "script-src 'self' 'nonce-NONCE' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net",
+        "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
+        "img-src 'self' data:",
+        "font-src 'self'",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "frame-ancestors 'self'",
+      ].join('; ')
+    );
+  });
+
   it('includes a per-request nonce in script-src', () => {
     const csp = buildContentSecurityPolicy('abc123');
     expect(csp).toContain("script-src 'self' 'nonce-abc123'");
@@ -132,6 +146,22 @@ describe('Content-Security-Policy (issue #125 regression)', () => {
     const csp = buildContentSecurityPolicy('noncevalue');
     expect(csp).toContain("'nonce-noncevalue'");
     expect(csp).toContain("'unsafe-inline'");
+  });
+
+  it('marks HTML responses no-store so a cached page cannot replay a stale nonce', async () => {
+    // FC-04: the nonce is per-REQUEST. Without `no-store`, a browser/Proxy/CDN
+    // that caches the page serves yesterday's nonce while today's header carries
+    // a different one — every script is blocked and the page is dead, with no
+    // error anywhere. Asserted here because the failure is silent.
+    const app = Fastify();
+    attachCsp(app, 'cache-nonce');
+    app.get('/', async (_req, reply) => {
+      reply.type('text/html');
+      return `<html><script nonce="cache-nonce"></script></html>`;
+    });
+    const res = await app.inject({ method: 'GET', url: '/' });
+    await app.close();
+    expect(res.headers['cache-control']).toBe('no-store');
   });
 
   it('the nonce reaches the response header through the real hook', async () => {
@@ -178,6 +208,43 @@ describe('every inline <script> in a template carries the nonce', () => {
     expect(offenders, `inline <script> without nonce=: ${offenders.join(', ')}`).toEqual([]);
   });
 });
+
+describe('no inline event-handler attribute survives the nonce policy', () => {
+  /**
+   * @intent FC-03：CSP Level 3 下 nonce 出现会让 `'unsafe-inline'` 对 script-src 失效，
+   *   **内联事件处理器属性（onclick 等）一并失效**。这类属性无法携带 nonce，所以它们
+   *   必须改为 data-* + 事件委托。这条测试存在的理由：最初的 nonce 实现只检查了
+   *   `<script>` 标签，5 个 onclick 因此静默失效——按钮点了没反应，而全部测试是绿的。
+   */
+  it('finds no on*= attribute in src/views', () => {
+    const offenders: string[] = [];
+    for (const file of listNunjucksFiles('src/views')) {
+      const source = readFileSync(file, 'utf8');
+      for (const m of source.matchAll(
+        /\son(?:click|change|submit|input|load|error|focus|blur|keyup|keydown)\s*=/g
+      )) {
+        // 注释行不算：文档里提到 onclick 是为了解释这条规则。
+        const lineStart = source.lastIndexOf('\n', m.index ?? 0) + 1;
+        const line = source.slice(lineStart, (m.index ?? 0) + m[0].length);
+        if (/^\s*(\{\{#|\/\/|<!--)/.test(line)) continue;
+        offenders.push(`${file}: ${line.trim().slice(0, 60)}`);
+      }
+    }
+    expect(
+      offenders,
+      `inline handlers blocked by the nonce policy: ${offenders.join(' | ')}`
+    ).toEqual([]);
+  });
+});
+
+/** 收集 `.njk` 视图（`listTypeScriptFiles` 只收 `.ts`）。 */
+function listNunjucksFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) return listNunjucksFiles(full);
+    return entry.name.endsWith('.njk') ? [full] : [];
+  });
+}
 
 describe('no HTML-emitting path can bypass the nonce', () => {
   /**
