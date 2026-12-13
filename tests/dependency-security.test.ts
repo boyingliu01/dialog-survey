@@ -3,6 +3,7 @@ import {
   closeSync,
   openSync,
   readFileSync,
+  readdirSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -57,6 +58,9 @@ const AUDIT_LOCK_FILE = join(tmpdir(), 'dialog-survey-audit.lock');
  * is written once and reused. Stale ruts are bounded by the file living in the
  * OS temp dir, which is per-run scratch space on CI.
  */
+/** The most recent unsuccessful attempt, kept so the failure message can name a cause. */
+let lastFailure: AuditAttempt | undefined;
+
 function readAuditOutput(env: NodeJS.ProcessEnv): string {
   const cached = readCached();
   if (cached) return cached;
@@ -72,9 +76,10 @@ function readAuditOutput(env: NodeJS.ProcessEnv): string {
         // Re-check under the lock: the previous holder may have just written it.
         const fresh = readCached();
         if (fresh) return fresh;
-        const raw = runAuditOnce(env);
-        if (raw.trim()) writeCache(raw);
-        return raw;
+        const attempt = runAuditOnce(env);
+        lastFailure = attempt;
+        if (attempt.stdout.trim()) writeCache(attempt.stdout);
+        return attempt.stdout;
       } finally {
         releaseLock();
       }
@@ -87,18 +92,66 @@ function readAuditOutput(env: NodeJS.ProcessEnv): string {
   }
   // Timed out waiting. One last direct attempt, so a stale lock left by a killed
   // worker degrades to "slow" instead of "no evidence".
-  return runAuditOnce(env);
+  const attempt = runAuditOnce(env);
+  lastFailure = attempt;
+  return attempt.stdout;
+}
+
+/**
+ * Explain WHY `npm audit` produced no output (FC-01).
+ *
+ * The distinction matters because the two cases need opposite responses: a
+ * blocked network is an environment problem (fix connectivity, or run with the
+ * cache primed), while an npm that ran and printed nothing is a real "no
+ * evidence" condition. Reporting both as "no output" is what makes this test
+ * look flaky instead of informative.
+ */
+function describeAuditFailure(): string {
+  const attempt = lastFailure;
+  if (!attempt) return 'npm audit was never executed';
+  if (attempt.spawnError) return `could not spawn npm: ${attempt.spawnError}`;
+  const stderr = attempt.stderr.trim();
+  if (NETWORK_FAILURE.test(stderr || attempt.stdout)) {
+    return `npm audit could not reach the registry (network/HTTP failure): ${stderr.slice(0, 300)}`;
+  }
+  if (stderr) return `npm audit failed: ${stderr.slice(0, 300)}`;
+  return 'npm audit exited without output and without an error message';
 }
 
 /** One `npm audit --json` attempt. */
-function runAuditOnce(env: NodeJS.ProcessEnv): string {
+/** Outcome of one `npm audit` attempt, keeping the failure evidence. */
+interface AuditAttempt {
+  stdout: string;
+  stderr: string;
+  /** Set when the process could not be spawned at all (ENOENT, EACCES). */
+  spawnError?: string;
+}
+
+/**
+ * Run `npm audit --json` once.
+ *
+ * stderr is KEPT rather than discarded (FC-01). "npm audit printed nothing" has
+ * several very different causes — no network, a rate-limited registry, a missing
+ * npm binary, a genuinely empty answer — and a test that reports only "no output"
+ * sends the reader to the wrong place. The message built in `audit()` names the
+ * cause when it can tell.
+ */
+function runAuditOnce(env: NodeJS.ProcessEnv): AuditAttempt {
   const result = spawnSync('npm', ['audit', '--json'], {
     encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
+    stdio: ['ignore', 'pipe', 'pipe'],
     env,
   });
-  return result.stdout ?? '';
+  return {
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+    ...(result.error ? { spawnError: result.error.message } : {}),
+  };
 }
+
+/** Registry/network failure signatures, to name the cause instead of guessing. */
+const NETWORK_FAILURE =
+  /(ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|network|socket hang up|429|503)/i;
 
 /**
  * Take the cross-worker lock, or report that someone else holds it.
@@ -199,7 +252,7 @@ function audit(): AuditReport {
     // backoff means npm itself failed (offline registry, no lockfile, or a
     // genuinely saturated cache); reporting zero advisories would be the exact
     // false-green this file exists to prevent.
-    throw new Error('npm audit produced no output after three attempts');
+    throw new Error(`npm audit produced no usable report — ${describeAuditFailure()}`);
   }
   return JSON.parse(raw) as AuditReport;
 }
@@ -211,6 +264,64 @@ const RUNTIME_EXCEPTIONS = new Map<string, string>([
   // neither the prototype-pollution nor the ReDoS advisory is reachable.
   ['xlsx', 'write-only: no XLSX.read in the codebase'],
 ]);
+
+describe('xlsx risk acceptance is structurally enforced, not snapshot-tested', () => {
+  /**
+   * @intent 接受 `xlsx` 的两个 advisory 的唯一理由是「本仓库只写不读」。但那是关于
+   *   **当前源码**的陈述，不是关于**未来源码**的约束——只要有人在某处加一行
+   *   `XLSX.read`，豁免前提就静默失效，而那条 advisory 会变成真实可达。
+   *   code-walkthrough 因此要求把它变成结构性防护（FC-03 / TC-02）。
+   *
+   *   这条测试就是那个门禁：扫描全部源码，任何读取面 API 出现即失败。
+   */
+  const ALLOWED = new Set([
+    'XLSX.utils.book_new',
+    'XLSX.utils.book_append_sheet',
+    'XLSX.utils.json_to_sheet',
+    'XLSX.writeFile',
+    'XLSX.write',
+  ]);
+
+  it('contains no xlsx read-side API anywhere in src/', () => {
+    const offenders: string[] = [];
+    for (const file of listSourceFiles('src')) {
+      const source = readFileSync(file, 'utf8');
+      // 注释里提到 `XLSX.read` 是允许的——文档需要能解释这条规则。
+      const code = source
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+        .join('\n');
+      for (const m of code.matchAll(/XLSX\s*\.\s*([A-Za-z_][\w.]*)/g)) {
+        const api = `XLSX.${m[1]}`;
+        if (!ALLOWED.has(api)) offenders.push(`${file}: ${api}`);
+      }
+    }
+    expect(
+      offenders,
+      `xlsx read-side APIs make the write-only risk acceptance invalid: ${offenders.join(' | ')}`
+    ).toEqual([]);
+  });
+
+  it('the allow-list itself is exercised, so it cannot rot', () => {
+    // 一个从不匹配任何代码的允许列表会静默变成"禁止一切"或"允许一切"的空壳。
+    // 断言当前源码确实用到被允许的 API。
+    const all = listSourceFiles('src')
+      .map((f) => readFileSync(f, 'utf8'))
+      .join('\n');
+    const used = [...all.matchAll(/XLSX\s*\.\s*([A-Za-z_][\w.]*)/g)].map((m) => `XLSX.${m[1]}`);
+    expect(used.length).toBeGreaterThan(0);
+    expect(used.every((api) => ALLOWED.has(api))).toBe(true);
+  });
+});
+
+/** Recursively collect `.ts` files under a directory. */
+function listSourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) return listSourceFiles(full);
+    return entry.name.endsWith('.ts') ? [full] : [];
+  });
+}
 
 describe('dependency security posture', () => {
   it('ships no critical advisory at all', () => {
