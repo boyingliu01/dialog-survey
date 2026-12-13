@@ -1,0 +1,82 @@
+version: 2
+# Dependency updates (introduced after the 2026-12-07 audit found 45 advisories,
+# 2 critical, none of them on an automated schedule).
+#
+# Why grouped and weekly rather than daily one-PR-per-package: this project pins
+# a gate toolchain (tools/gate-tools.json) and a lockfile host policy
+# (tests/lockfile-registry.test.ts), and a flood of single-package bumps makes it
+# impossible to see which change broke a gate. Security updates stay separate and
+# always open, so a CVE never waits behind an unrelated version review.
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    versioning-strategy: increase
+    commit-message:
+      prefix: 'chore(deps)'
+      prefix-development: 'chore(deps-dev)'
+    # Security advisories are raised immediately, regardless of the weekly slot.
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ['*']
+      types-and-linters:
+        applies-to: version-updates
+        dependency-type: development
+        patterns: ['typescript', '@types/*', '@biomejs/*', 'prisma', '@prisma/*']
+      test-tooling:
+        applies-to: version-updates
+        dependency-type: development
+        patterns: ['vitest', '@vitest/*', '@stryker-mutator/*', '@electric-sql/*', 'pglite-*']
+      fastify:
+        applies-to: version-updates
+        dependency-type: production
+        patterns: ['fastify', '@fastify/*']
+    ignore:
+      # `xlsx` (SheetJS) has no fixed release on npm for GHSA-4r6h-8v6p-xvw6
+      # (prototype pollution) or GHSA-5pgg-2g8v-p4x9 (ReDoS): npm audit reports
+      # "fixAvailable: false" and the fixed builds are only on the vendor's own
+      # CDN. This codebase only WRITES workbooks (XLSX.utils / writeFile) and
+      # never calls XLSX.read, so neither advisory is reachable — but a pin bump
+      # PR for it would fail forever otherwise. Moving to the vendor build is
+      # tracked separately; remove this entry at the same time.
+      - dependency-name: xlsx
+        versions: ['>=0.18.0']
+      # @stryker-mutator/vitest-runner currently has no fixed version for the
+      # transitive it reports (its own advisory window). Mutation testing is
+      # advisory-only in CI (continue-on-error), so this does not block a release.
+      - dependency-name: '@stryker-mutator/vitest-runner'
+        update-types: ['version-update:semver-major']
+
+  # Keep the GitHub Actions used by the 12 CI jobs current as well: a pinned
+  # action is a dependency too, and `permissions:` correctness (CKV2_GHA_1) is
+  # already asserted by tests/docker-compose-deployment.test.ts.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Shanghai
+    commit-message:
+      prefix: 'chore(ci)'
+    groups:
+      actions:
+        patterns: ['*']
+
+  # The container base image is load-bearing: node:22-slim, and tests/
+  # docker-engine-consistency.test.ts asserts Dockerfile, package.json engines
+  # and .nvmrc all agree on the major. Dependabot proposing a 22 -> 24 bump is
+  # exactly the review this file wants, not an automatic merge.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Shanghai
+    commit-message:
+      prefix: 'chore(docker)'
