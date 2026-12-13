@@ -697,6 +697,38 @@ function isDingTalkConfigured(): boolean {
   return !!(appKey && appSecret && process.env['DINGTALK_AGENT_ID']);
 }
 
+/**
+ * Should this interview's last assistant message be re-sent on startup?
+ *
+ * Issue #234: the old check was `status ∈ {ACTIVE, PROCESSING}` and nothing else,
+ * so every restart re-sent to every in-progress interview — measured on a real
+ * v1.11.21 → v1.19.3 upgrade, two interviewees were disturbed by one deploy, and
+ * the same would happen on every container rebuild. The decision is now a named
+ * predicate so it can be tested without a database, and so the reasons NOT to
+ * re-send are visible in one place.
+ *
+ * Exported for the regression test: a wrong default here is an outbound message
+ * to a real person, which is not something to verify by reading.
+ */
+export function shouldResendOnStartup(iv: StalledInterview): boolean {
+  const lastMsg = iv.messages[0];
+  // Nothing to re-send, or the conversation is waiting on the USER — re-sending
+  // an assistant message that does not exist at the tail would be inventing one.
+  if (!lastMsg || lastMsg.role !== 'assistant') {
+    return false;
+  }
+  // Delivery is positively known: DingTalk accepted this message. Re-sending
+  // would duplicate a reply the user already has, which is the exact harm in #234.
+  if (lastMsg.delivered === true) {
+    return false;
+  }
+  // `delivered === false` (the send failed) and `delivered == null` (unknown:
+  // rows written before the column existed, or the outcome could not be recorded)
+  // both reach here. Unknown is treated as "worth re-sending", the conservative
+  // direction — a duplicate is recoverable, a lost reply is not.
+  return true;
+}
+
 function resendLastAssistantMessage(sender: DingTalkMessageSender, iv: StalledInterview): void {
   const lastMsg = iv.messages[0];
   if (!lastMsg || lastMsg.role !== 'assistant') {
@@ -705,6 +737,9 @@ function resendLastAssistantMessage(sender: DingTalkMessageSender, iv: StalledIn
   info('Resending unsent message on startup', {
     interviewId: iv.id,
     userId: iv.userId,
+    // Which of the two reasons (failed vs unknown) selected this interview —
+    // without it, a report of "still re-sending" cannot be triaged.
+    deliveryKnownFailed: lastMsg.delivered === false,
   });
   sender.sendTextMessage([iv.userId], lastMsg.content).catch((e: unknown) => {
     error('Failed to resend on startup', {
@@ -717,9 +752,19 @@ function resendLastAssistantMessage(sender: DingTalkMessageSender, iv: StalledIn
 async function resendUnsentMessages(prisma: PrismaClient): Promise<void> {
   const sender = new DingTalkMessageSender();
   const stalledInterviews = await fetchStalledInterviews(prisma);
-  for (const iv of stalledInterviews) {
+  // Filter first, then send: the sweep is "for each interview that still needs
+  // it", which reads as one selection rather than a loop with a `continue`.
+  const needing = stalledInterviews.filter(shouldResendOnStartup);
+  for (const iv of needing) {
     resendLastAssistantMessage(sender, iv);
   }
+  // One line per startup that says how many interviews were actually touched.
+  // Before #234 there was no aggregate at all, so "the bot messaged people on
+  // restart" was only visible as individual per-interview log lines.
+  info('Startup resend sweep complete', {
+    candidates: stalledInterviews.length,
+    resent: needing.length,
+  });
 }
 
 function wireDingTalkStream(lifecycle: BuildAppResult['lifecycle'], prisma: PrismaClient): void {

@@ -40,13 +40,17 @@ vi.mock('../src/repositories/interview-state.repository.js', () => ({
 // this at call time, so a test can set the rows before triggering a lookup.
 const mockTemplateRows: { rows: Array<{ id: string; status: string }> } = { rows: [] };
 
-vi.mock('../src/repositories/template.repository.js', () => {
+const { MockTemplateRepository } = vi.hoisted(() => {
   const MockClass = class {
-    findAll = vi.fn(async () => mockTemplateRows.rows);
-    findById = vi.fn().mockResolvedValue(null);
+    findAll = async () => mockTemplateRows.rows;
+    findById = async () => null;
   };
-  return { TemplateRepository: MockClass };
+  return { MockTemplateRepository: MockClass };
 });
+
+vi.mock('../src/repositories/template.repository.js', () => ({
+  TemplateRepository: MockTemplateRepository,
+}));
 
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
@@ -99,7 +103,11 @@ describe('StreamMessageService branch coverage', () => {
       findCompletedInterview: vi.fn().mockResolvedValue(null),
       createInterview: vi.fn().mockResolvedValue('iv-new'),
       loadFullState: vi.fn(),
-      saveFullState: vi.fn().mockResolvedValue(undefined),
+      // `FullStateSaveResult` declares messageIds as required (code-walkthrough
+      // AR-03): the failure path throws, so a resolved value is always a success
+      // carrying the ids it wrote. A double that resolves `undefined` no longer
+      // type-checks, which is the point.
+      saveFullState: vi.fn().mockResolvedValue({ success: true, newVersion: 1, messageIds: [] }),
     };
     service = new StreamMessageService(repo as unknown as InterviewStateRepository);
     mockRunInterviewGraph.mockImplementation(async (incoming: Record<string, unknown>) => ({
@@ -522,6 +530,12 @@ describe('StreamMessageService branch coverage', () => {
       const saved: Array<Record<string, unknown>> = [];
       repo.saveFullState.mockImplementation(async (_id: string, s: Record<string, unknown>) => {
         saved.push({ ...s });
+        // Must return the declared `FullStateSaveResult`, not `undefined`
+        // (code-walkthrough AR-03): the failure path throws, so a resolved value
+        // is always a success. Returning nothing made the caller read
+        // `messageIds` off `undefined`, which the surrounding catch reported as a
+        // save failure — a green persist turning red because of a loose double.
+        return { success: true as const, newVersion: 1, messageIds: [] };
       });
 
       await service.processStreamMessage(
@@ -699,6 +713,12 @@ describe('StreamMessageService branch coverage', () => {
       const saved: Array<Record<string, unknown>> = [];
       repo.saveFullState.mockImplementation(async (_id: string, s: Record<string, unknown>) => {
         saved.push({ ...s });
+        // Must return the declared `FullStateSaveResult`, not `undefined`
+        // (code-walkthrough AR-03): the failure path throws, so a resolved value
+        // is always a success. Returning nothing made the caller read
+        // `messageIds` off `undefined`, which the surrounding catch reported as a
+        // save failure — a green persist turning red because of a loose double.
+        return { success: true as const, newVersion: 1, messageIds: [] };
       });
 
       await service.processStreamMessage(
@@ -713,6 +733,12 @@ describe('StreamMessageService branch coverage', () => {
       const saved: Array<Record<string, unknown>> = [];
       repo.saveFullState.mockImplementation(async (_id: string, s: Record<string, unknown>) => {
         saved.push({ ...s });
+        // Must return the declared `FullStateSaveResult`, not `undefined`
+        // (code-walkthrough AR-03): the failure path throws, so a resolved value
+        // is always a success. Returning nothing made the caller read
+        // `messageIds` off `undefined`, which the surrounding catch reported as a
+        // save failure — a green persist turning red because of a loose double.
+        return { success: true as const, newVersion: 1, messageIds: [] };
       });
 
       await service.processStreamMessage(
@@ -742,6 +768,12 @@ describe('StreamMessageService branch coverage', () => {
       const saved: Array<Record<string, unknown>> = [];
       repo.saveFullState.mockImplementation(async (_id: string, s: Record<string, unknown>) => {
         saved.push({ ...s });
+        // Must return the declared `FullStateSaveResult`, not `undefined`
+        // (code-walkthrough AR-03): the failure path throws, so a resolved value
+        // is always a success. Returning nothing made the caller read
+        // `messageIds` off `undefined`, which the surrounding catch reported as a
+        // save failure — a green persist turning red because of a loose double.
+        return { success: true as const, newVersion: 1, messageIds: [] };
       });
 
       await service.processStreamMessage(
@@ -759,6 +791,12 @@ describe('StreamMessageService branch coverage', () => {
       const saved: Array<Record<string, unknown>> = [];
       repo.saveFullState.mockImplementation(async (_id: string, s: Record<string, unknown>) => {
         saved.push({ ...s });
+        // Must return the declared `FullStateSaveResult`, not `undefined`
+        // (code-walkthrough AR-03): the failure path throws, so a resolved value
+        // is always a success. Returning nothing made the caller read
+        // `messageIds` off `undefined`, which the surrounding catch reported as a
+        // save failure — a green persist turning red because of a loose double.
+        return { success: true as const, newVersion: 1, messageIds: [] };
       });
 
       await service.processStreamMessage(
@@ -985,6 +1023,12 @@ describe('StreamMessageService branch coverage', () => {
       const saved: Array<Record<string, unknown>> = [];
       repo.saveFullState.mockImplementation(async (_id: string, s: Record<string, unknown>) => {
         saved.push({ ...s });
+        // Must return the declared `FullStateSaveResult`, not `undefined`
+        // (code-walkthrough AR-03): the failure path throws, so a resolved value
+        // is always a success. Returning nothing made the caller read
+        // `messageIds` off `undefined`, which the surrounding catch reported as a
+        // save failure — a green persist turning red because of a loose double.
+        return { success: true as const, newVersion: 1, messageIds: [] };
       });
 
       const result = await service.processStreamMessage(

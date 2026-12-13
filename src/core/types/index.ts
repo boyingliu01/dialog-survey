@@ -55,6 +55,12 @@ export const InterviewStateSchema = z.object({
       z.object({
         role: z.enum(['user', 'assistant', 'system']),
         content: z.string(),
+        // Issue #234: delivery outcome for THIS message, recorded from the send
+        // result rather than inferred. `undefined` = unknown (inbound messages,
+        // and assistant rows written before the column existed); `false` = the
+        // send failed and the startup resend is the right recovery; `true` = it
+        // reached DingTalk and must never be re-sent on restart.
+        delivered: z.boolean().optional(),
       })
     )
     .default([]), // 待保存消息列表
