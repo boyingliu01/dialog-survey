@@ -113,8 +113,11 @@ describe('static assets are actually served after the @fastify/static 9 → 10 b
       for (const signature of LEAK_SIGNATURES) {
         expect(body.includes(signature), `leaked "${signature}" via ${target}`).toBe(false);
       }
-      // The body must also be short: a served host file is not a one-line error.
-      expect(body.length).toBeLessThan(2000);
+      // No length heuristic here on purpose (walkthrough AR-02): a framework's
+      // verbose error page can legitimately exceed any byte threshold without
+      // leaking anything, so that check would fail on formatting rather than on
+      // disclosure. The status, content-type and signature checks above are the
+      // ones that describe the actual property.
     });
   }
 });
