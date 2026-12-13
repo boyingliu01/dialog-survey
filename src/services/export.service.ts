@@ -16,8 +16,36 @@ import { buildQuestionMap as buildQuestionMapShared } from '../utils/template-co
 type PlaywrightModule = typeof import('playwright');
 type XlsxModule = typeof import('xlsx');
 
+/**
+ * The ONLY slice of `xlsx` this application is allowed to touch: the write
+ * surface.
+ *
+ * Why a narrowed type instead of the whole module (issue #226 / walkthrough
+ * AR-01 + FC-05): `xlsx` ships advisories with no published fix on npm (the
+ * patched builds live on the vendor's CDN), and the sole reason they are not
+ * reachable here is that this codebase only WRITES workbooks. That is a property
+ * of the CALL SITES, and a property of call sites decays — one added
+ * `XLSX.read(buf)` would make the advisory live again.
+ *
+ * The first attempt to defend that property was a static scan over the source
+ * with the TypeScript compiler API. It kept losing ground: `XLSX['read']`,
+ * `(await load()).read`, `(x as M).read`, `const { read: r } = …` are all the
+ * same bypass in a different syntax, and hand-written syntax matching will never
+ * finish that list. A narrowed type plus a narrowed runtime object settles it
+ * with two independent guarantees:
+ *
+ *   - `XLSX.read(...)` does not type-check (the property does not exist)
+ *   - `(XLSX as any).read(...)` is `undefined` at runtime (never copied over)
+ *
+ * Neither depends on how the code is written, so there is no syntax to evade.
+ */
+interface WriteOnlyXlsx {
+  utils: Pick<XlsxModule['utils'], 'book_new' | 'book_append_sheet' | 'json_to_sheet'>;
+  writeFile: XlsxModule['writeFile'];
+}
+
 let playwrightModule: PlaywrightModule | undefined;
-let xlsxModule: XlsxModule | undefined;
+let xlsxModule: WriteOnlyXlsx | undefined;
 
 async function loadPlaywright(): Promise<PlaywrightModule> {
   if (!playwrightModule) {
@@ -26,13 +54,27 @@ async function loadPlaywright(): Promise<PlaywrightModule> {
   return playwrightModule;
 }
 
-async function loadXlsx(): Promise<XlsxModule> {
+/**
+ * Load `xlsx` and expose ONLY its write surface.
+ *
+ * Exported for tests: the guarantee is that the returned object carries no read
+ * API, and that is asserted at runtime rather than inferred from the source.
+ */
+export async function loadXlsx(): Promise<WriteOnlyXlsx> {
   if (!xlsxModule) {
     const loaded = await import('xlsx');
     // `xlsx` is CommonJS: under Node ESM its exports land on `.default`, and
     // the named bindings are only a compatibility mirror. Prefer `default`
     // when present so both the CJS and the ESM-interop shapes work.
-    xlsxModule = (loaded as { default?: XlsxModule }).default ?? loaded;
+    const full = (loaded as { default?: XlsxModule }).default ?? loaded;
+    // Copied member by member rather than spread: a spread would carry every
+    // read API along with the write ones, which is the whole thing being avoided.
+    const utils: WriteOnlyXlsx['utils'] = {
+      book_new: full.utils.book_new,
+      book_append_sheet: full.utils.book_append_sheet,
+      json_to_sheet: full.utils.json_to_sheet,
+    };
+    xlsxModule = { utils, writeFile: full.writeFile };
   }
   return xlsxModule;
 }
@@ -164,7 +206,7 @@ interface ExportReportSummary {
 }
 
 /** Add one sheet built from `rows` to the workbook, keeping the insertion order. */
-function appendSheet(XLSX: XlsxModule, wb: ExportWorkbook, name: string, rows: unknown[]): void {
+function appendSheet(XLSX: WriteOnlyXlsx, wb: ExportWorkbook, name: string, rows: unknown[]): void {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), name);
 }
 
