@@ -52,31 +52,69 @@ describe('static assets are actually served after the @fastify/static 9 → 10 b
       const res = await app?.inject({ method: 'GET', url: asset.url });
       expect(res?.statusCode).toBe(200);
       expect(String(res?.headers['content-type'])).toContain(asset.type);
-      // A zero-length body would satisfy the status check while breaking the page,
-      // so the size is asserted too.
-      expect(Number(res?.headers['content-length'] ?? 0)).toBeGreaterThan(100);
+      // A zero-length body would satisfy the status check while breaking the
+      // page, so the size is asserted too — from the BODY, not `content-length`
+      // (walkthrough FC-03): a compression layer or chunked transfer omits or
+      // normalises that header, and a healthy asset would fail on transport
+      // details rather than on its content.
+      expect(String(res?.body ?? '').length).toBeGreaterThan(100);
     });
   }
 
-  it('serves a CSS asset with a css content-type', async () => {
+  it('serves the admin stylesheet with a css content-type', async () => {
     // `prefix: '/'` mounts the plugin at the root, so css is served from the same
-    // handler as js — a change in how the prefix is resolved would show up here.
-    const res = await app?.inject({ method: 'GET', url: '/css/styles.css' });
-    // The file may legitimately not exist; what must NOT happen is a 500 or a
-    // hang. 200 (present) or 404 (absent) are both valid, 5xx is not.
-    expect([200, 404]).toContain(res?.statusCode);
-    if (res?.statusCode === 200) {
-      expect(String(res.headers['content-type'])).toContain('css');
-    }
+    // handler as js — a change in how the prefix is resolved shows up here.
+    //
+    // Asserted STRICTLY as 200 (walkthrough AR-01): an earlier version accepted
+    // `[200, 404]` on the theory that the file might not exist, which makes the
+    // test pass when the static plugin stops resolving that route at all — the
+    // exact regression it is meant to catch. The file is part of the repo, so a
+    // 404 is a failure, not an alternative truth.
+    const res = await app?.inject({ method: 'GET', url: '/css/admin.css' });
+    expect(res?.statusCode).toBe(200);
+    expect(String(res?.headers['content-type'])).toContain('css');
+    expect(String(res?.body ?? '').length).toBeGreaterThan(100);
   });
 
-  it('does not escape the static root through a traversal path', async () => {
-    // The two advisories this bump fixes are path-traversal / authorization
-    // bypass, so a traversal attempt is exactly the behaviour worth pinning.
-    // `fastify.inject` normalises the URL, so the encoded form is used: that is
-    // the shape that actually reaches a server.
-    const res = await app?.inject({ method: 'GET', url: '/js/%2e%2e%2f%2e%2e%2fetc%2fpasswd' });
-    expect([400, 403, 404]).toContain(res?.statusCode);
-    expect(String(res?.body ?? '')).not.toContain('root:');
-  });
+  /**
+   * Path traversal is the exact surface the two GHSA fixes address, so the
+   * assertion has to be about the response, not about one magic string
+   * (walkthrough FC-04).
+   *
+   * Three independent checks per target, because each alone is easy to satisfy
+   * accidentally: the status must be a refusal, the content-type must not be an
+   * asset type, and the body must contain none of the signatures that would mean
+   * a host file was read. `root:` alone is a `/etc/passwd`-on-glibc signature;
+   * `bin:`/`daemon:` catch a different passwd variant, `#include` catches a
+   * header file, and a NUL byte catches a binary read.
+   */
+  const TRAVERSAL_TARGETS = [
+    '/js/%2e%2e%2f%2e%2e%2fetc%2fpasswd',
+    '/js/%2e%2e%2f%2e%2e%2fetc%2fhostname',
+    '/js/%2e%2e%2f%2e%2e%2fproc%2fself%2fenviron',
+    '/js/..%2f..%2fetc%2fpasswd',
+    '/%2e%2e%2f%2e%2e%2fetc%2fpasswd',
+  ] as const;
+
+  const LEAK_SIGNATURES = ['root:', 'bin:', 'daemon:', 'nobody:', '#include', '\u0000'] as const;
+
+  for (const target of TRAVERSAL_TARGETS) {
+    it(`refuses traversal ${target} without leaking host file content`, async () => {
+      const res = await app?.inject({ method: 'GET', url: target });
+      // A successful read of a host file is the failure; anything that refuses it
+      // (404 not found, 403 forbidden, 400 bad request) is a pass.
+      expect([400, 403, 404]).toContain(res?.statusCode);
+      // A 200 with an asset content-type would mean the path normalised INTO the
+      // static root and served a real file — a different bypass, also a failure.
+      const contentType = String(res?.headers['content-type'] ?? '');
+      expect(contentType.includes('javascript')).toBe(false);
+      expect(contentType.includes('css')).toBe(false);
+      const body = String(res?.body ?? '');
+      for (const signature of LEAK_SIGNATURES) {
+        expect(body.includes(signature), `leaked "${signature}" via ${target}`).toBe(false);
+      }
+      // The body must also be short: a served host file is not a one-line error.
+      expect(body.length).toBeLessThan(2000);
+    });
+  }
 });
