@@ -157,13 +157,16 @@ describe('InterviewStateRepository - Missing Coverage Tests', () => {
 
       expect(result.success).toBe(true);
       expect(result.newVersion).toBe(2);
+      // `objectContaining`, not an exact shape: the payload now also carries an
+      // explicitly generated `id` (code-walkthrough AR-01), and this assertion's
+      // intent is "these fields were written", not "no other field exists".
       expect(mockPrisma.message.createMany).toHaveBeenCalledWith({
         data: [
-          {
+          expect.objectContaining({
             interviewId: 'existing-interview',
             role: 'user',
             content: 'New message pending',
-          },
+          }),
         ],
       });
       expect(mockState.pendingMessages).toEqual([]); // Cleared after save

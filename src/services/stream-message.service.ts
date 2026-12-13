@@ -3,7 +3,7 @@ import type { GraphResult } from '../core/graph.js';
 import { DEFAULT_MAX_FOLLOWUPS, type InterviewState } from '../core/types/index.js';
 import { InterviewStateRepository } from '../repositories/interview-state.repository.js';
 import { TemplateRepository } from '../repositories/template.repository.js';
-import { error, info } from '../utils/logger.js';
+import { error, info, warn } from '../utils/logger.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
 import {
   type ParsedStreamMessage,
@@ -143,6 +143,58 @@ function stageAssistantReply(state: InterviewState, graphResult: GraphResult): I
     content: graphResult.response,
   });
   return nextState;
+}
+
+/**
+ * Deliver a reply and record whether it actually reached the user.
+ *
+ * One function rather than two methods on the service because the two halves must
+ * not be called independently: recording an outcome for a send that was never
+ * attempted, or attempting a send whose outcome nobody records, are both worse
+ * than doing neither.
+ *
+ * `send` is injected rather than called on `this` so the host-allowlist check
+ * stays inside `sendReply`, which is where the security boundary lives.
+ */
+async function deliverAndRecord(
+  repo: Pick<InterviewStateRepository, 'markAssistantMessageDelivery'>,
+  request: {
+    sessionWebhook: string | undefined;
+    response: string;
+    interviewId: string | undefined;
+    /** The exact row this reply was written to, when the caller knows it. */
+    messageId?: string;
+    send: (webhook: string, content: string) => Promise<boolean>;
+  }
+): Promise<void> {
+  const { sessionWebhook, response, interviewId, messageId, send } = request;
+
+  // No webhook means there was no delivery channel — DingTalk only lets the bot
+  // answer through the webhook of the message being processed. That is recorded
+  // as undelivered so the startup resend can pick it up, rather than silently
+  // claiming success.
+  const delivered = sessionWebhook ? await send(sessionWebhook, response) : false;
+
+  // No interview id means nothing to attribute the outcome to.
+  if (!interviewId) return;
+  try {
+    await repo.markAssistantMessageDelivery({
+      interviewId,
+      content: response,
+      delivered,
+      ...(messageId === undefined ? {} : { messageId }),
+    });
+  } catch (e) {
+    // Best-effort on purpose: the reply has already been delivered (or not), and
+    // throwing here would turn a successful send into a failed turn. The row
+    // keeps `delivered = NULL`, which the resend treats as "unknown" and so
+    // re-checks — the conservative direction.
+    warn('Could not record message delivery outcome', {
+      interviewId,
+      delivered,
+      error: e instanceof Error ? e.message : String(e),
+    });
+  }
 }
 
 export class StreamMessageService {
@@ -353,8 +405,13 @@ export class StreamMessageService {
       nextState.status = 'ACTIVE';
     }
 
+    // The ids of the rows just written, so the delivery outcome can be attributed
+    // to an EXACT row (issue #234). `stageAssistantReply` appends exactly one
+    // assistant message, so it is the last id.
+    let assistantMessageId: string | undefined;
     try {
-      await this.repo.saveFullState(state.interviewId as string, nextState);
+      const saved = await this.repo.saveFullState(state.interviewId as string, nextState);
+      assistantMessageId = saved.messageIds[saved.messageIds.length - 1];
       info('[DIAG] saveFullState succeeded', {
         userId: parsed.userId,
         savedStatus: nextState.status,
@@ -364,7 +421,12 @@ export class StreamMessageService {
       return this.recoverFromPersistFailure(err, { state, parsed, message }, prisma, retryCount);
     }
 
-    return this.finishWithReply(parsed.sessionWebhook, graphResult.response);
+    return this.finishWithReply(
+      parsed.sessionWebhook,
+      graphResult.response,
+      state.interviewId as string | undefined,
+      assistantMessageId
+    );
   }
 
   /**
@@ -649,13 +711,31 @@ export class StreamMessageService {
    * report success. Shared by the first attempt and the version-conflict retry
    * path so both return the same shape.
    */
+  /**
+   * Deliver the graph's reply (when the message carried a session webhook) and
+   * record whether it actually reached the user.
+   *
+   * Issue #234: the send result used to be DISCARDED. `sendReply` returns false
+   * for a disallowed webhook host and for a failed HTTP call, and the old body
+   * ignored it, so a reply that never left the process still returned
+   * `success: true`. Nothing recorded the failure, and the startup resend — the
+   * only recovery mechanism for a lost reply — had no way to tell a failed send
+   * from a successful one, so it re-sent to EVERY non-terminal interview on
+   * every restart.
+   */
   private async finishWithReply(
     sessionWebhook: string | undefined,
-    response: string
+    response: string,
+    interviewId?: string,
+    messageId?: string
   ): Promise<{ success: boolean; response?: string; error?: string }> {
-    if (sessionWebhook) {
-      await this.sendReply(sessionWebhook, response);
-    }
+    await deliverAndRecord(this.repo, {
+      sessionWebhook,
+      response,
+      interviewId,
+      ...(messageId === undefined ? {} : { messageId }),
+      send: (webhook, content) => this.sendReply(webhook, content),
+    });
     return { success: true, response };
   }
 

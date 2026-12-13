@@ -46,7 +46,7 @@ describe('StreamMessageService', () => {
       findCompletedInterview: vi.fn().mockResolvedValue(null),
       createInterview: vi.fn(),
       loadFullState: vi.fn(),
-      saveFullState: vi.fn(),
+      saveFullState: vi.fn().mockResolvedValue({ success: true, newVersion: 1, messageIds: [] }),
     };
 
     vi.mocked(InterviewStateRepository).mockImplementation(
@@ -429,6 +429,7 @@ describe('StreamMessageService', () => {
       mockRepo.createInterview.mockResolvedValueOnce('interview-new');
       mockRepo.saveFullState.mockResolvedValueOnce({
         success: true,
+        messageIds: [],
         newVersion: 2,
       });
 
@@ -481,6 +482,7 @@ describe('StreamMessageService', () => {
       mockRepo.findActiveInterview.mockResolvedValueOnce(pendingState);
       mockRepo.saveFullState.mockResolvedValueOnce({
         success: true,
+        messageIds: [],
         newVersion: 2,
       });
 
@@ -571,6 +573,7 @@ describe('StreamMessageService', () => {
       mockRepo.createInterview.mockResolvedValueOnce('interview-new');
       mockRepo.saveFullState.mockResolvedValueOnce({
         success: true,
+        messageIds: [],
         newVersion: 2,
       });
 
@@ -616,6 +619,7 @@ describe('StreamMessageService', () => {
       mockRepo.createInterview.mockResolvedValueOnce('interview-new');
       mockRepo.saveFullState.mockResolvedValueOnce({
         success: true,
+        messageIds: [],
         newVersion: 2,
       });
 
@@ -670,8 +674,16 @@ describe('StreamMessageService', () => {
         ],
       };
       mockRepo.findActiveInterview.mockResolvedValueOnce(staleState);
-      mockRepo.saveFullState.mockResolvedValueOnce({ success: true, newVersion: 2 });
-      mockRepo.saveFullState.mockResolvedValueOnce({ success: true, newVersion: 3 });
+      mockRepo.saveFullState.mockResolvedValueOnce({
+        success: true,
+        newVersion: 2,
+        messageIds: [],
+      });
+      mockRepo.saveFullState.mockResolvedValueOnce({
+        success: true,
+        newVersion: 3,
+        messageIds: [],
+      });
       vi.stubEnv('INTERVIEW_TIMEOUT_HOURS', '1');
       vi.stubEnv('INTERVIEW_TIMEOUT_MAX_NUDGES', '3');
 
@@ -724,8 +736,16 @@ describe('StreamMessageService', () => {
         ],
       };
       mockRepo.findActiveInterview.mockResolvedValueOnce(staleState);
-      mockRepo.saveFullState.mockResolvedValueOnce({ success: true, newVersion: 2 });
-      mockRepo.saveFullState.mockResolvedValueOnce({ success: true, newVersion: 3 });
+      mockRepo.saveFullState.mockResolvedValueOnce({
+        success: true,
+        newVersion: 2,
+        messageIds: [],
+      });
+      mockRepo.saveFullState.mockResolvedValueOnce({
+        success: true,
+        newVersion: 3,
+        messageIds: [],
+      });
       vi.stubEnv('INTERVIEW_TIMEOUT_HOURS', '1');
       vi.stubEnv('INTERVIEW_TIMEOUT_MAX_NUDGES', '3');
 
@@ -777,7 +797,11 @@ describe('StreamMessageService', () => {
         ],
       };
       mockRepo.findActiveInterview.mockResolvedValueOnce(activeState);
-      mockRepo.saveFullState.mockResolvedValueOnce({ success: true, newVersion: 2 });
+      mockRepo.saveFullState.mockResolvedValueOnce({
+        success: true,
+        newVersion: 2,
+        messageIds: [],
+      });
       vi.stubEnv('INTERVIEW_TIMEOUT_HOURS', '1');
 
       vi.mocked(runInterviewGraph).mockResolvedValueOnce({
@@ -817,6 +841,7 @@ describe('StreamMessageService', () => {
       mockRepo.findActiveInterview.mockResolvedValueOnce(baseState);
       mockRepo.saveFullState.mockResolvedValueOnce({
         success: true,
+        messageIds: [],
         newVersion: 2,
       });
 
@@ -867,14 +892,14 @@ describe('StreamMessageService', () => {
         saveCallCount++;
         if (saveCallCount === 1) {
           // First call: PROCESSING save - succeeds
-          return { success: true, newVersion: 2 };
+          return { success: true, newVersion: 2, messageIds: [] };
         }
         if (saveCallCount === 2) {
           // Second call: ACTIVE save - version conflict
           throw new Error('Version conflict: expected 2, got 3');
         }
         // Third call: retry ACTIVE save - succeeds
-        return { success: true, newVersion: 4 };
+        return { success: true, newVersion: 4, messageIds: [] };
       });
 
       vi.mocked(runInterviewGraph).mockResolvedValue({
@@ -984,6 +1009,7 @@ describe('StreamMessageService', () => {
       mockRepo.saveFullState.mockResolvedValue({
         success: true,
         newVersion: 2,
+        messageIds: [],
       });
 
       vi.mocked(runInterviewGraph).mockResolvedValueOnce({
@@ -1022,6 +1048,7 @@ describe('StreamMessageService', () => {
       mockRepo.saveFullState.mockResolvedValue({
         success: true,
         newVersion: 2,
+        messageIds: [],
       });
 
       vi.mocked(runInterviewGraph).mockResolvedValueOnce({
@@ -1058,6 +1085,7 @@ describe('StreamMessageService', () => {
       mockRepo.saveFullState.mockResolvedValue({
         success: true,
         newVersion: 2,
+        messageIds: [],
       });
 
       const nextStateResult = {
@@ -1103,8 +1131,8 @@ describe('StreamMessageService', () => {
       };
       mockRepo.findActiveInterview.mockResolvedValueOnce(existingState);
       mockRepo.saveFullState
-        .mockResolvedValueOnce({ success: true, newVersion: 2 })
-        .mockResolvedValueOnce({ success: true, newVersion: 3 });
+        .mockResolvedValueOnce({ success: true, newVersion: 2, messageIds: [] })
+        .mockResolvedValueOnce({ success: true, newVersion: 3, messageIds: [] });
 
       vi.mocked(runInterviewGraph).mockResolvedValueOnce({
         response: '下一个问题',
@@ -1195,7 +1223,7 @@ describe('StreamMessageService', () => {
 
     it('should detect PROCESSING and silently resume', async () => {
       mockRepo.findActiveInterview.mockResolvedValue(processingState);
-      mockRepo.saveFullState.mockResolvedValue({ success: true, newVersion: 6 });
+      mockRepo.saveFullState.mockResolvedValue({ success: true, newVersion: 6, messageIds: [] });
 
       vi.mocked(runInterviewGraph).mockResolvedValueOnce({
         response: '好的我们继续',
@@ -1223,8 +1251,8 @@ describe('StreamMessageService', () => {
     it('should transition PROCESSING to ACTIVE after success', async () => {
       mockRepo.findActiveInterview.mockResolvedValue(processingState);
       mockRepo.saveFullState
-        .mockResolvedValueOnce({ success: true, newVersion: 6 })
-        .mockResolvedValueOnce({ success: true, newVersion: 7 });
+        .mockResolvedValueOnce({ success: true, newVersion: 6, messageIds: [] })
+        .mockResolvedValueOnce({ success: true, newVersion: 7, messageIds: [] });
 
       vi.mocked(runInterviewGraph).mockResolvedValueOnce({
         response: '回复',
@@ -1255,7 +1283,7 @@ describe('StreamMessageService', () => {
     it('saveFullState failure keeps PROCESSING for next recovery', async () => {
       mockRepo.findActiveInterview.mockResolvedValue(processingState);
       mockRepo.saveFullState
-        .mockResolvedValueOnce({ success: true, newVersion: 6 })
+        .mockResolvedValueOnce({ success: true, newVersion: 6, messageIds: [] })
         .mockRejectedValueOnce(new Error('DB write failed'));
 
       vi.mocked(runInterviewGraph).mockResolvedValueOnce({
@@ -1306,7 +1334,11 @@ describe('StreamMessageService', () => {
      */
     it('feeds the joined richText text to the graph, never "[object Object]"', async () => {
       mockRepo.findActiveInterview.mockResolvedValueOnce(richState);
-      mockRepo.saveFullState.mockResolvedValueOnce({ success: true, newVersion: 2 });
+      mockRepo.saveFullState.mockResolvedValueOnce({
+        success: true,
+        newVersion: 2,
+        messageIds: [],
+      });
       vi.mocked(runInterviewGraph).mockResolvedValueOnce({
         response: '已记录您的回答',
         nextState: { ...richState, currentQuestion: 5 },

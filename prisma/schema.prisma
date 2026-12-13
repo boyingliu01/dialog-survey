@@ -68,9 +68,23 @@ model Message {
   role          String
   content       String
   messageId     String?
+  // Issue #234: whether this message actually reached the recipient. Outbound
+  // assistant replies carried no delivery evidence at all — `messageId` records
+  // the INBOUND dedup id and is always NULL for what we send — so the startup
+  // resend could not tell "never delivered" from "delivered long ago" and
+  // re-sent the last assistant message to every ACTIVE/PROCESSING interview on
+  // every restart (measured: two real interviewees disturbed by one upgrade).
+  // Null = unknown (rows written before this column existed, and inbound
+  // messages, which are delivered by definition of having arrived).
+  delivered     Boolean?
   createdAt     DateTime @default(now())
 
   interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  // The startup resend asks exactly this question: the latest assistant message
+  // of non-terminal interviews whose delivery is not positively known to have
+  // succeeded.
+  @@index([interviewId, createdAt])
 }
 
 model Response {

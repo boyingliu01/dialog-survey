@@ -132,7 +132,7 @@ describe('processStreamMessageFull - 完整多轮对话', () => {
   beforeEach(() => {
     mockRepo = {
       loadFullState: vi.fn(),
-      saveFullState: vi.fn(),
+      saveFullState: vi.fn().mockResolvedValue({ success: true, newVersion: 1, messageIds: [] }),
       createInterview: vi.fn(),
       findActiveInterview: vi.fn(),
     };
