@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../src/utils/prisma-client.js';
+import { hasPlaywrightBrowser } from './helpers/browser-available.js';
 
 /**
  * @test REQ-207-01
@@ -39,7 +40,7 @@ const mockPrisma = {
 
 const FONT = 'NotoSansCJKsc-Regular.otf';
 
-describe('CJK font location', () => {
+describe.skipIf(!hasPlaywrightBrowser())('CJK font location (needs chromium)', () => {
   let root: string;
   let reportsDir: string;
   let assetsDir: string;

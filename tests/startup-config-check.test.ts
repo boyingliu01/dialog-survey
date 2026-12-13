@@ -19,7 +19,7 @@ vi.mock('../src/utils/logger.js', () => ({
 }));
 
 const { collectStartupConfigProblems, logStartupConfigSummary } = await import(
-  '../src/utils/startup-config-check.js'
+  '../src/services/startup-config-check.js'
 );
 
 /**

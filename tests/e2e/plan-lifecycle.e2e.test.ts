@@ -1,6 +1,7 @@
 import { type Browser, type BrowserContext, type Page, chromium } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanStatus } from '../../src/utils/prisma-client.js';
+import { hasPlaywrightBrowser } from '../helpers/browser-available.js';
 import {
   ADMIN_SHELL_TIMEOUT_MS,
   E2E_ADMIN_API_KEY,
@@ -18,7 +19,7 @@ interface TestContext {
   planIds: string[];
 }
 
-describe('Plan Lifecycle (Playwright E2E)', () => {
+describe.skipIf(!hasPlaywrightBrowser())('Plan Lifecycle (Playwright E2E)', () => {
   const ctx: TestContext = { templateIds: [], planIds: [] };
   let browser: Browser;
   let cleanupBrowser: Browser | undefined;

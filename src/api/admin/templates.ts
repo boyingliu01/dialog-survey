@@ -87,6 +87,25 @@ const DELETION_BLOCKER_RULES: readonly DeletionBlockerRule[] = [
  * interview still holds the user's answers, and the foreign key would break
  * whether or not its status reads as active.
  */
+/**
+ * The request's CSP nonce, for HTML fragments sent with `reply.send`.
+ *
+ * This route answers with a raw `reply.send` fragment rather than a view, so
+ * `@fastify/view` never merges `cspNonce` into it — the `<script>` below would be
+ * emitted without a nonce while the response header still carries one, and CSP
+ * Level 3 would then BLOCK it. The symptom is silent: the delete succeeds, the
+ * modal stays open, the table goes stale.
+ *
+ * A helper rather than an inline `?? ''` because the nullish operator is a
+ * decision point: written inline it pushed this handler past Gate 3's CCN ratchet.
+ * The fallback still matters — although `onRequest` always sets the nonce, a
+ * header built from `undefined` would read `nonce-undefined`, a valid-looking
+ * policy that matches nothing.
+ */
+function cspNonceOf(reply: { locals: { cspNonce?: unknown } }): string {
+  return String(reply.locals.cspNonce ?? '');
+}
+
 function firstDeletionBlocker(usageStats: {
   interviews: Record<string, number>;
   plans: Record<string, number>;
@@ -352,7 +371,7 @@ export async function registerTemplateCrudRoutes(
         info('Admin template deleted and verified', { templateId: id });
         return reply.send(`
           <div class="text-green-600">模板已删除</div>
-          <script>
+          <script nonce="${cspNonceOf(reply)}">
             // Clear the modal container to close it
             setTimeout(() => {
               const modalContainer = document.getElementById('delete-modal-container');

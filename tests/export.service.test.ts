@@ -12,6 +12,7 @@ import { ExportService, resetCjkFontWarningForTests } from '../src/services/expo
  * @covers 字体缺失时的 error 级报告、每进程仅一次、字体存在时正常导出
  */
 import type { PrismaClient } from '../src/utils/prisma-client.js';
+import { hasPlaywrightBrowser } from './helpers/browser-available.js';
 
 vi.mock('../src/utils/logger.js', () => ({
   info: vi.fn(),
@@ -62,7 +63,7 @@ describe('ExportService', () => {
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  describe('exportInterviewToPdf', () => {
+  describe.skipIf(!hasPlaywrightBrowser())('exportInterviewToPdf (needs chromium)', () => {
     it('should generate PDF with interview dialog and report', async () => {
       mockPrisma.interview.findUnique.mockResolvedValue({
         id: 'iv-1',

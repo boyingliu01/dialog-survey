@@ -1,13 +1,14 @@
 import { type Browser, type BrowserContext, type Page, chromium } from 'playwright';
 import { expect as playwrightExpect } from 'playwright/test';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { hasPlaywrightBrowser } from '../helpers/browser-available.js';
 import { loginAdmin, stubE2EAdminCredentials } from './helpers/admin-login.js';
 import { closeE2EResources, createE2EServer } from './helpers/e2e-server.js';
 
 // E2E tests need extra time for browser startup and page navigation
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
-describe('Member Management (Playwright E2E)', () => {
+describe.skipIf(!hasPlaywrightBrowser())('Member Management (Playwright E2E)', () => {
   let browser: Browser;
   let cleanupBrowser: Browser | undefined;
   let context: BrowserContext;

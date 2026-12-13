@@ -3,8 +3,8 @@ import {
   ALLOWED_WEBHOOK_HOSTS,
   isAllowedWebhookUrl,
   parseStreamMessage,
-} from '../src/services/stream-message-utils.js';
-import type { StreamMessage } from '../src/services/stream-message-utils.js';
+} from '../src/utils/stream-message-utils.js';
+import type { StreamMessage } from '../src/utils/stream-message-utils.js';
 
 /**
  * Regression tests for issue #221 — a formatted (richText) reply arrived as

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, dirname, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -53,6 +54,7 @@ import { AuditCleanupService } from './services/audit-cleanup.service.js';
 import { ExportService } from './services/export.service.js';
 import { InterviewPlanService } from './services/interview-plan.service.js';
 import { InterviewTimeoutService } from './services/interview-timeout.service.js';
+import { logStartupConfigSummary } from './services/startup-config-check.js';
 import { type StreamMessage, processStreamMessage } from './services/stream-message.service.js';
 import { TemplateDimensionService } from './services/template-dimension.service.js';
 import { getAppVersion } from './utils/app-version.js';
@@ -60,7 +62,6 @@ import { error, info, warn } from './utils/logger.js';
 import { renderMarkdown } from './utils/markdown.js';
 import { resolveAssetRoots } from './utils/path-resolver.js';
 import { createVerifyApiKey, securityMiddleware } from './utils/security.js';
-import { logStartupConfigSummary } from './utils/startup-config-check.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -236,17 +237,101 @@ function checkAdminPasswordHash(): void {
   );
 }
 
+/**
+ * Build the Content-Security-Policy header value for a request.
+ *
+ * ── WHY 'unsafe-eval' IS STILL HERE (issue #125) ─────────────────────────────
+ * #125 asked for `unsafe-eval` to be removed and was closed by 95803a8, which
+ * did remove it. `4a3f239` — a "batch CSV import" feature commit, unrelated to
+ * security — silently put it back, and nothing noticed for five months because
+ * no test asserts the CSP value: `tests/helpers/test-server.ts` COPIES the same
+ * string instead of checking it, so it could never disagree with production.
+ *
+ * The reason the removal does not stick is mechanical, not political. This app
+ * ships the STANDARD Alpine build (`public/js/alpine.min.js`), whose evaluator is
+ *
+ *     let r = Object.getPrototypeOf(async function () {}).constructor;
+ *     new r(['__self', 'scope'],
+ *           `with (scope) { __self.result = ${n} }; ... return __self.result;`)
+ *
+ * — an `AsyncFunction` constructor plus `with`, both of which the browser
+ * rejects under a CSP without `unsafe-eval`. Measured against the committed
+ * bundle 2026-12-07. Dropping `unsafe-eval` does not harden this app; it breaks
+ * every `x-data` expression in the admin tree (`x-data="toggleNode(true)"`).
+ * Real removal requires migrating to the Alpine CSP build AND registering each
+ * expression via `Alpine.data` — a UI rewrite, tracked as follow-up work rather
+ * than pretended at here.
+ *
+ * ── WHAT ACTUALLY HARDENS IT ─────────────────────────────────────────────────
+ * A per-request `nonce-…` in `script-src`. Under CSP Level 3, once a nonce (or
+ * hash) is present the browser IGNORES `'unsafe-inline'` for script elements —
+ * so an injected `<script>` or event handler no longer executes, while our own
+ * tagged inline blocks keep working. `unsafe-eval` is orthogonal to that: it
+ * governs `eval`/`Function`, not inline `<script>` elements, so the remaining
+ * gap is narrowed from "any injected script runs" to "the app's own Alpine
+ * expressions may eval". That is a real reduction in XSS capability and it does
+ * not require touching a single template's behaviour.
+ *
+ * `object-src 'none'` and `base-uri 'self'` close two holes that `default-src`
+ * alone leaves to legacy-parser behaviour.
+ *
+ * @param nonce Per-request random token, also exposed to templates as `cspNonce`.
+ */
+export function buildContentSecurityPolicy(nonce: string): string {
+  // `'unsafe-inline'` stays in the list for ONE reason: it is the fallback for
+  // browsers without CSP Level 3 nonce support. Level-3 browsers ignore it
+  // whenever a nonce is present; older ones still get the old behaviour rather
+  // than a blank page.
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net`,
+    "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "frame-ancestors 'self'",
+  ].join('; ');
+}
+
+/** Per-request CSP nonce. 16 random bytes, base64url — CSP-safe, no padding. */
+function createCspNonce(): string {
+  return randomBytes(16).toString('base64url');
+}
+
+/**
+ * `reply.locals` is a @fastify/view convention rather than a Fastify core field:
+ * the plugin merges it into every render (`Object.assign({}, defaultCtx,
+ * this.locals, data)`) but does not ship a type for it, and decorating a
+ * non-existent property with `decorateReply` would hand the plugin an object it
+ * then mutates per request. Declaring it here keeps the nonce transport typed
+ * and confined to the one place that uses it.
+ */
+declare module 'fastify' {
+  interface FastifyReply {
+    locals: Record<string, unknown> & { cspNonce?: string };
+  }
+}
+
 function addSecurityHeadersHook(fastify: FastifyInstance): void {
-  // Content-Security-Policy header
+  // The nonce is generated per request and published on `reply.locals`, which
+  // @fastify/view merges into EVERY render (`Object.assign({}, defaultCtx,
+  // this.locals, data)`), so `{{ cspNonce }}` is available in every template
+  // without changing a single route. Generating it in onSend would be too late:
+  // templates render before onSend runs, and a header without a matching tag
+  // attribute would block the app's own scripts and render a blank page.
+  fastify.addHook('onRequest', (_request, reply, done) => {
+    reply.locals.cspNonce = createCspNonce();
+    done();
+  });
   fastify.addHook('onSend', (_request, reply, payload, done) => {
     reply.header(
       'Content-Security-Policy',
-      "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net; " +
-        "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; " +
-        "img-src 'self' data:; " +
-        "font-src 'self'; " +
-        "connect-src 'self'"
+      // `?? ''` is unreachable in practice (onRequest always ran), but a header
+      // built from `undefined` would read `nonce-undefined` — a valid-looking CSP
+      // that silently matches nothing. An empty nonce is at least visibly wrong.
+      buildContentSecurityPolicy(reply.locals.cspNonce ?? '')
     );
     done(null, payload);
   });

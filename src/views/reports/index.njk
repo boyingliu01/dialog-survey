@@ -41,7 +41,7 @@
 </div>
 {% endif %}
 
-<script>
+<script nonce="{{ cspNonce }}">
 function applyFilters() {
   const plan = document.getElementById('filter-plan').value;
   const template = document.getElementById('filter-template').value;

@@ -74,7 +74,7 @@
   {% if report %}
   <div class="border-t pt-4">
     <h2 class="text-lg font-semibold mb-3">访谈分析总结</h2>
-    
+
     {# 报告内容卡片 #}
     <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
       {# 报告头部 #}
@@ -158,7 +158,7 @@
   {% endif %}
 </div>
 
-<script>
+<script nonce="{{ cspNonce }}">
 function showToast(msg, isError) {
   var t = document.createElement('div');
   t.className = 'fixed top-14 right-3 z-50 text-sm px-4 py-2.5 rounded-lg shadow-lg max-w-sm transition-all whitespace-pre-line';

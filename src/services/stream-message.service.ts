@@ -5,7 +5,6 @@ import { InterviewStateRepository } from '../repositories/interview-state.reposi
 import { TemplateRepository } from '../repositories/template.repository.js';
 import { error, info } from '../utils/logger.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
-import { START_SIGNAL_REPLY, isStartSignal } from './start-signal.js';
 import {
   type ParsedStreamMessage,
   type ProcessResult,
@@ -13,8 +12,13 @@ import {
   isAllowedWebhookUrl,
   parseStreamMessage,
   sendReply as sendReplyUnsafe,
-} from './stream-message-utils.js';
-export type { StreamMessage, ParsedStreamMessage, ProcessResult } from './stream-message-utils.js';
+} from '../utils/stream-message-utils.js';
+import { START_SIGNAL_REPLY, isStartSignal } from './start-signal.js';
+export type {
+  StreamMessage,
+  ParsedStreamMessage,
+  ProcessResult,
+} from '../utils/stream-message-utils.js';
 
 const MAX_RETRIES = 3;
 const DEDUP_CACHE_SIZE = 1000;
@@ -196,7 +200,9 @@ export class StreamMessageService {
   private acceptMessage(message: { data: string; headers: { messageId: string } }):
     | { parsed: ParsedStreamMessage }
     | { success: false; error: string } {
-    const parsed = parseStreamMessage(message as import('./stream-message-utils.js').StreamMessage);
+    const parsed = parseStreamMessage(
+      message as import('../utils/stream-message-utils.js').StreamMessage
+    );
     if (!parsed) {
       error('Message parse failed - invalid format', {
         data: message.data?.substring(0, 200),
@@ -707,7 +713,11 @@ export class StreamMessageService {
   }
 }
 
-export { parseStreamMessage, sendReply, isAllowedWebhookUrl } from './stream-message-utils.js';
+export {
+  parseStreamMessage,
+  sendReply,
+  isAllowedWebhookUrl,
+} from '../utils/stream-message-utils.js';
 
 export async function processStreamMessage(
   message: StreamMessage,

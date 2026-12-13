@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws';
-import type { StreamMessage } from '../../services/stream-message-utils.js';
 import { debug, error, info } from '../../utils/logger.js';
+import type { StreamMessage } from '../../utils/stream-message-utils.js';
 import { dingTalkCredentialsFromEnv } from './client.js';
 
 export interface DingTalkStreamConfig {
