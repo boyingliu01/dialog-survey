@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { chromium } from 'playwright';
 
 /**
  * Whether a Playwright browser can actually be launched on this machine.
@@ -23,7 +24,7 @@ import { execFileSync } from 'node:child_process';
  * failure (no npx, timeout, unexpected output) returns `true`, so an unreadable
  * probe can never silently disable a whole suite — the failure stays loud.
  */
-export function hasPlaywrightBrowser(): boolean {
+export function hasPlaywrightBrowser(options: { requiredInCi?: boolean } = {}): boolean {
   const available = probeBrowserCache();
   // Code-walkthrough FC-04/AR-03: skipping is a LOCAL convenience, never a CI
   // behaviour. A CI runner whose browser cache is missing or misconfigured once
@@ -31,7 +32,12 @@ export function hasPlaywrightBrowser(): boolean {
   // "check that did not run, reported as a check that passed" failure this
   // project keeps chasing. In CI the absence is therefore an ERROR that names
   // the missing artefact, not a skip.
-  if (!available && isCi()) {
+  // `requiredInCi: false` for suites that live in a job which installs NO browser
+  // by design (the `unit-tests` job runs the export tests; only `e2e-tests` runs
+  // `npx playwright install`). Without this distinction the guard turned "this job
+  // has no browser on purpose" into a hard failure in a job that was working
+  // exactly as configured.
+  if (!available && isCi() && options.requiredInCi !== false) {
     throw new Error(
       [
         NO_BROWSER_REASON,
@@ -50,19 +56,28 @@ function isCi(): boolean {
   return env['CI'] === 'true' || env['CI'] === '1' || Boolean(env['GITHUB_ACTIONS']);
 }
 
-/** The cache probe itself: positive evidence that nothing is installed. */
+/**
+ * Is a Playwright browser actually present?
+ *
+ * **The first version of this probe was wrong**, and wrong in the way this whole
+ * project keeps documenting: it ran `npx playwright install --dry-run` and treated
+ * the presence of "Install location:" as "nothing is installed". Measured
+ * 2026-12-14: that line is printed for EVERY browser whether or not it is
+ * installed, so the probe returned `false` unconditionally — 81 tests were skipped
+ * locally while a working Chromium sat in the cache, and CI (which does install
+ * one) threw "browser not installed" from a job that had just installed it.
+ *
+ * The replacement asks the library where the binary is and then looks at the
+ * filesystem, which is a statement about THIS machine rather than about what a
+ * download command would print. Any failure inside the probe returns `true`, so an
+ * unreadable probe still lets the suite run and fail loudly.
+ */
 export function probeBrowserCache(): boolean {
   try {
-    const out = execFileSync('npx', ['playwright', 'install', '--dry-run'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 60_000,
-    });
-    // `--dry-run` prints one "Install location: ..." block per browser it WOULD
-    // fetch. An empty list means the cache already satisfies the pinned revision.
-    const wouldInstall = /Install location:/i.test(out);
-    return !wouldInstall;
+    return existsSync(chromium.executablePath());
   } catch {
+    // Playwright not importable, or no revision resolved: assume present so the
+    // suite runs and reports its own failure instead of silently vanishing.
     return true;
   }
 }

@@ -146,3 +146,44 @@ Cache-Control: no-store
 - 优点：注入脚本被拦；CSP 值从此有测试锁定，回退会立即变红。
 - 代价：需要为每个内联脚本维护 nonce 标签；新增裸 HTML 输出时必须带 nonce（有测试兜底）。
 - 未解决：`eval` 类注入仍可执行 —— 见上方迁移路径。
+
+## 决定修订（2026-12-14）：nonce 已回退
+
+**本文档描述的 per-request nonce 已被移除。** 保留此节是为了记录"为什么一个看起来正确的方案不成立"。
+
+### 发生了什么
+
+nonce 在 CSP Level 3 下会让 `'unsafe-inline'` 对 script 元素失效，所以每个内联 `<script>` 都必须携带它。实现完成后，真实 Playwright 对 `/admin` 的实测结果：
+
+```
+nonces: ["", ""]                              ← nonce 属性存在，但值是空字符串
+typeof window.reanalyzeInterview === 'undefined'  ← 内联脚本被 CSP 阻止
+```
+
+管理端的「重新分析」按钮点了没反应。而**响应头仍然宣告着一个 nonce**——这正是"只断言 header 与 body 的 nonce 相等"会持续通过的原因：两者都在，只是一个在头里、一个渲染成空。
+
+### 根因
+
+`{{ cspNonce }}` 在**所有**模板中求值为空。传输点是 `reply.locals`：`@fastify/view` 装饰它，并**从它自己的 `onRequest` hook 把它重置为 `{}`**（`node_modules/@fastify/view/index.js:169`）。从我们 `preHandler` 写入的值没有到达渲染上下文——`onRequest` 与 `preHandler` 的顺序、以及插件作用域的 `decorateReply` 语义共同导致了这一点。
+
+### 为什么选择回退而不是继续修
+
+一个静默禁用自身 JavaScript 的响应头，比没有这个头更糟：它把"安全加固"变成了一次功能回归，而且失败是无声的（按钮无反应、无报错）。修复路径是存在的——逐调用点显式传参 `reply.view(name, { ...data, cspNonce })`，或在 view 重置 `locals` 之后再合并——但两条都未验证，因此不在本次发布中声称。
+
+### 现在生效的策略
+
+`script-src` 保留 `'unsafe-inline'` 与 `'unsafe-eval'`，头部新增的三项独立加固保留：
+
+| 指令 | 作用 |
+|---|---|
+| `object-src 'none'` | 阻止插件内容（Flash/Java 等遗留面） |
+| `base-uri 'self'` | 阻止注入的 `<base>` 改写所有相对 URL |
+| `frame-ancestors 'self'` | 阻止被第三方框架嵌入 |
+
+这三项与 nonce 无关，且 `default-src` 在遗留解析器里并不覆盖它们。
+
+### 重新引入 nonce 的验收条件
+
+1. `tests/csp-header.test.ts` 中的 `'nonce-'` **禁止**断言必须同时被删除
+2. 新增一条 **浏览器级** 断言：`typeof window.reanalyzeInterview !== 'undefined'`（仅靠 `app.inject()` 无法发现这个问题——它不执行 JavaScript）
+3. 全量 `vitest run` 中 E2E 不得被跳过（`browser-available.ts` 的探针必须真的能判断浏览器是否存在）

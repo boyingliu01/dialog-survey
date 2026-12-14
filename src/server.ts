@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, dirname, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -277,14 +276,14 @@ function checkAdminPasswordHash(): void {
  *
  * @param nonce Per-request random token, also exposed to templates as `cspNonce`.
  */
-export function buildContentSecurityPolicy(nonce: string): string {
+export function buildContentSecurityPolicy(): string {
   // `'unsafe-inline'` stays in the list for ONE reason: it is the fallback for
   // browsers without CSP Level 3 nonce support. Level-3 browsers ignore it
   // whenever a nonce is present; older ones still get the old behaviour rather
   // than a blank page.
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net`,
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net",
     "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
     "img-src 'self' data:",
     "font-src 'self'",
@@ -293,23 +292,6 @@ export function buildContentSecurityPolicy(nonce: string): string {
     "base-uri 'self'",
     "frame-ancestors 'self'",
   ].join('; ');
-}
-
-/**
- * Per-request CSP nonce.
- *
- * **Entropy source: `crypto.randomBytes`** — Node's CSPRNG (`node:crypto`), not
- * `Math.random`. This matters for the security claim: a predictable nonce is
- * equivalent to no nonce, because an attacker who can guess it can tag their own
- * injected script with it. 16 bytes = 128 bits, base64url so it needs no padding
- * and contains only CSP-safe characters.
- *
- * (A test asserting five samples differ proves uniqueness, not unpredictability —
- * `Math.random` would pass that too. The guarantee comes from the primitive, and
- * it is stated here so a future refactor cannot quietly downgrade it.)
- */
-function createCspNonce(): string {
-  return randomBytes(16).toString('base64url');
 }
 
 /**
@@ -326,49 +308,13 @@ declare module 'fastify' {
   }
 }
 
-export function addSecurityHeadersHook(
-  fastify: FastifyInstance,
-  /**
-   * Nonce source. Production uses `createCspNonce` (crypto.randomBytes); tests
-   * pass a fixed value so they can assert the exact header and body without
-   * re-implementing the hook. A test that REPLICATES the hook cannot disagree
-   * with it — that is the trap this file's original bug fell into.
-   */
-  nonceFactory: () => string = createCspNonce
-): void {
-  // The nonce is generated per request and published on `reply.locals`, which
-  // @fastify/view merges into EVERY render (`Object.assign({}, defaultCtx,
-  // this.locals, data)`), so `{{ cspNonce }}` is available in every template
-  // without changing a single route. Generating it in onSend would be too late:
-  // templates render before onSend runs, and a header without a matching tag
-  // attribute would block the app's own scripts and render a blank page.
-  fastify.addHook('onRequest', (_request, reply, done) => {
-    reply.locals.cspNonce = nonceFactory();
-    done();
-  });
+export function addSecurityHeadersHook(fastify: FastifyInstance): void {
   fastify.addHook('onSend', (_request, reply, payload, done) => {
     applySecurityHeaders(reply);
     done(null, payload);
   });
 }
 
-/**
- * Attach the CSP header and, for HTML, forbid caching it.
- *
- * FC-04: a per-request nonce is only correct if the HTML carrying it is not
- * reused. A cached page replays the PREVIOUS response's nonce while the new
- * response's header advertises a different one, and the browser then blocks
- * every script on the page — a fully broken UI from a stale cache entry, with
- * nothing in the logs. `no-store` is the only directive that covers browser
- * cache, intermediate proxies and CDNs uniformly; `no-cache` still allows
- * storage and would reintroduce the replay whenever revalidation is skipped.
- *
- * Scope: HTML only. Static assets under `/js` and `/css` keep their normal
- * caching — they are not nonce-bearing and are the expensive ones.
- *
- * Extracted from the onSend arrow so that function stays a single statement:
- * the `if` pushed it from CCN 1 to 2 and tripped Gate 3's ratchet.
- */
 function applySecurityHeaders(reply: FastifyReply): void {
   if (isHtmlResponse(reply)) reply.header('Cache-Control', 'no-store');
   reply.header(
@@ -376,7 +322,7 @@ function applySecurityHeaders(reply: FastifyReply): void {
     // `?? ''` is unreachable in practice (onRequest always ran), but a header
     // built from `undefined` would read `nonce-undefined` — a valid-looking CSP
     // that silently matches nothing. An empty nonce is at least visibly wrong.
-    buildContentSecurityPolicy(reply.locals.cspNonce ?? '')
+    buildContentSecurityPolicy()
   );
 }
 
