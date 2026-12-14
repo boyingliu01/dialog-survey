@@ -119,6 +119,12 @@ const READERS: ReadonlyArray<(r: Response) => Promise<AsyncSendResponse>> = [
 async function httpFailure(response: Response): Promise<AsyncSendResponse> {
   const text = await response.text().catch(() => '');
   return {
+    // HTTP status is used as the code because the caller's only question is
+    // "did every user fail, and why". Collision with a real DingTalk errcode is
+    // possible in principle (both are numbers), so the MESSAGE always carries the
+    // `HTTP <status>` prefix — a reader can tell a transport failure from a
+    // business rejection without consulting a code table, and the code stays a
+    // real HTTP status rather than inventing a synthetic range.
     errcode: response.status,
     errmsg: `HTTP ${response.status} ${response.statusText}: ${text.slice(0, 200)}`,
   };
