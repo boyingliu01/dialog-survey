@@ -69,7 +69,7 @@ function readAuditOutput(env: NodeJS.ProcessEnv): string {
   // they all miss it together). The lock file makes exactly one run npm while
   // the others WAIT and then read the winner's result — contention is the root
   // cause, and retrying a contended run harder does not remove it.
-  const deadline = Date.now() + 90_000;
+  const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     if (tryAcquireLock()) {
       try {
@@ -86,7 +86,7 @@ function readAuditOutput(env: NodeJS.ProcessEnv): string {
     }
     // A holder is running: wait for its result rather than starting a second
     // npm that would contend with it.
-    sleepMs(200);
+    sleepMs(100);
     const produced = readCached();
     if (produced) return produced;
   }
@@ -141,6 +141,12 @@ function runAuditOnce(env: NodeJS.ProcessEnv): AuditAttempt {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     env,
+    // A `spawnSync` without a timeout waits forever. Measured on CI
+    // 2026-12-14: the unit job died with `EnvironmentTeardownError: Cannot load
+    // 'pino.js' ... after the environment was torn down`, because this test was
+    // still blocked inside a synchronous wait while vitest tore the worker down.
+    // Blocking work in a test file has to be strictly bounded.
+    timeout: 30_000,
   });
   return {
     stdout: result.stdout ?? '',
@@ -214,7 +220,15 @@ function writeCache(raw: string): void {
   }
 }
 
-/** Blocking sleep, so the retry stays sequential inside a synchronous helper. */
+/**
+ * Blocking sleep, so the lock wait stays sequential inside a synchronous helper.
+ *
+ * Deliberately short. A SYNCHRONOUS wait inside a test file outlives the test if
+ * anything goes wrong, and vitest then tears the worker down while this is still
+ * blocked — which on CI surfaced as `EnvironmentTeardownError: Cannot load
+ * 'pino.js' ... after the environment was torn down`. Every bound here is chosen
+ * so the worst case still finishes well inside the job's timeout.
+ */
 function sleepMs(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
