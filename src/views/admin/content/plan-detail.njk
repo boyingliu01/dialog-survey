@@ -498,18 +498,14 @@
 {% endif %}
 
 <script nonce="{{ cspNonce }}">
-// CSP Level 3: a nonce in script-src makes the browser IGNORE 'unsafe-inline'
-// for script elements AND for inline event-handler attributes such as onclick.
-// These two actions were inline onclick strings; they bind here by delegation on
-// data-* attributes, which are plain markup and unaffected by CSP.
-(function () {
-  function refresh(planId, xhr, failureText) {
-    if (xhr && xhr.xhr && xhr.xhr.status >= 200 && xhr.xhr.status < 300) {
-      htmx.ajax('GET', '/admin/content/plans/' + planId, '#main-content');
-    } else {
-      alert(failureText);
-    }
-  }
+// FORWARD-COMPATIBILITY SHIM (issue #243), NOT a current security control.
+// The CSP currently has NO nonce — reverted because `{{ cspNonce }}` resolved to
+// empty in every template and silently disabled the admin UI (docs/adr/ADR-0002).
+// With `'unsafe-inline'` in force, `onclick` works exactly as well as this
+// delegation, so it buys NO protection today. Kept because reintroducing a nonce
+// (issue #243) needs every inline handler gone first, making that work a header
+// change rather than a template rewrite. If a nonce is never reintroduced, remove
+// this layer — it is indirection without a payoff.
   document.addEventListener('click', function (e) {
     var el = e.target && e.target.closest && e.target.closest('[data-action]');
     if (!el) return;

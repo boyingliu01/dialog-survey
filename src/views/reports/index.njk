@@ -53,9 +53,14 @@ function applyFilters() {
   window.location.href = url;
 }
 
-// CSP Level 3: a nonce in script-src makes the browser IGNORE 'unsafe-inline'
-// for script elements AND for inline event-handler attributes such as onclick.
-// Handlers bind via delegation on data-* attributes, which are plain markup.
+// FORWARD-COMPATIBILITY SHIM (issue #243), NOT a current security control.
+// The CSP currently has NO nonce — reverted because `{{ cspNonce }}` resolved to
+// empty in every template and silently disabled the admin UI (docs/adr/ADR-0002).
+// With `'unsafe-inline'` in force, `onclick` works exactly as well as this
+// delegation, so it buys NO protection today. Kept because reintroducing a nonce
+// (issue #243) needs every inline handler gone first, making that work a header
+// change rather than a template rewrite. If a nonce is never reintroduced, remove
+// this layer — it is indirection without a payoff.
 document.addEventListener('click', function (e) {
   var el = e.target && e.target.closest && e.target.closest('[data-action]');
   if (!el) return;
