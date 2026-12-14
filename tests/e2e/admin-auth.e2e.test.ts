@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { type Browser, type BrowserContext, type Page, chromium } from 'playwright';
 import { expect as playwrightExpect } from 'playwright/test';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hasPlaywrightBrowser } from '../helpers/browser-available.js';
 import { createE2EServer } from './helpers/e2e-server.js';
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
@@ -55,7 +56,7 @@ async function login(page: Page, baseUrl: string): Promise<HttpResult> {
   };
 }
 
-describe('Admin Auth (Playwright E2E)', () => {
+describe.skipIf(!hasPlaywrightBrowser())('Admin Auth (Playwright E2E)', () => {
   let server: E2EServer | undefined;
   let browser: Browser | undefined;
   let context: BrowserContext | undefined;

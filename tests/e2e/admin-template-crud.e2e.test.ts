@@ -1,6 +1,7 @@
 import { type Browser, type BrowserContext, type Page, chromium } from 'playwright';
 import { expect as playwrightExpect } from 'playwright/test';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { hasPlaywrightBrowser } from '../helpers/browser-available.js';
 import {
   E2E_ADMIN_API_KEY,
   loginAdminViaForm,
@@ -65,7 +66,7 @@ async function publishTemplateViaApi(
   return resp.status();
 }
 
-describe('Admin Template CRUD (Playwright E2E)', () => {
+describe.skipIf(!hasPlaywrightBrowser())('Admin Template CRUD (Playwright E2E)', () => {
   let server: Awaited<ReturnType<typeof createE2EServer>>;
   let cleanupServer: Awaited<ReturnType<typeof createE2EServer>> | undefined;
   let browser: Browser;

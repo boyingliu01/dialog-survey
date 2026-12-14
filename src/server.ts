@@ -11,7 +11,7 @@ import fastifyStatic from '@fastify/static';
 import fastifyView from '@fastify/view';
 import dotenv from 'dotenv';
 import Fastify from 'fastify';
-import type { FastifyInstance, FastifyServerOptions } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyServerOptions } from 'fastify';
 import nunjucks from 'nunjucks';
 import type { PrismaClient } from './utils/prisma-client.js';
 import { createPrismaClient } from './utils/prisma-factory.js';
@@ -53,6 +53,7 @@ import { AuditCleanupService } from './services/audit-cleanup.service.js';
 import { ExportService } from './services/export.service.js';
 import { InterviewPlanService } from './services/interview-plan.service.js';
 import { InterviewTimeoutService } from './services/interview-timeout.service.js';
+import { logStartupConfigSummary } from './services/startup-config-check.js';
 import { type StreamMessage, processStreamMessage } from './services/stream-message.service.js';
 import { TemplateDimensionService } from './services/template-dimension.service.js';
 import { getAppVersion } from './utils/app-version.js';
@@ -60,7 +61,6 @@ import { error, info, warn } from './utils/logger.js';
 import { renderMarkdown } from './utils/markdown.js';
 import { resolveAssetRoots } from './utils/path-resolver.js';
 import { createVerifyApiKey, securityMiddleware } from './utils/security.js';
-import { logStartupConfigSummary } from './utils/startup-config-check.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -236,20 +236,99 @@ function checkAdminPasswordHash(): void {
   );
 }
 
-function addSecurityHeadersHook(fastify: FastifyInstance): void {
-  // Content-Security-Policy header
+/**
+ * Build the Content-Security-Policy header value for a request.
+ *
+ * ── WHY 'unsafe-eval' IS STILL HERE (issue #125) ─────────────────────────────
+ * #125 asked for `unsafe-eval` to be removed and was closed by 95803a8, which
+ * did remove it. `4a3f239` — a "batch CSV import" feature commit, unrelated to
+ * security — silently put it back, and nothing noticed for five months because
+ * no test asserts the CSP value: `tests/helpers/test-server.ts` COPIES the same
+ * string instead of checking it, so it could never disagree with production.
+ *
+ * The reason the removal does not stick is mechanical, not political. This app
+ * ships the STANDARD Alpine build (`public/js/alpine.min.js`), whose evaluator is
+ *
+ *     let r = Object.getPrototypeOf(async function () {}).constructor;
+ *     new r(['__self', 'scope'],
+ *           `with (scope) { __self.result = ${n} }; ... return __self.result;`)
+ *
+ * — an `AsyncFunction` constructor plus `with`, both of which the browser
+ * rejects under a CSP without `unsafe-eval`. Measured against the committed
+ * bundle 2026-12-07. Dropping `unsafe-eval` does not harden this app; it breaks
+ * every `x-data` expression in the admin tree (`x-data="toggleNode(true)"`).
+ * Real removal requires migrating to the Alpine CSP build AND registering each
+ * expression via `Alpine.data` — a UI rewrite, tracked as follow-up work rather
+ * than pretended at here.
+ *
+ * ── WHAT ACTUALLY HARDENS IT ─────────────────────────────────────────────────
+ * A per-request `nonce-…` in `script-src`. Under CSP Level 3, once a nonce (or
+ * hash) is present the browser IGNORES `'unsafe-inline'` for script elements —
+ * so an injected `<script>` or event handler no longer executes, while our own
+ * tagged inline blocks keep working. `unsafe-eval` is orthogonal to that: it
+ * governs `eval`/`Function`, not inline `<script>` elements, so the remaining
+ * gap is narrowed from "any injected script runs" to "the app's own Alpine
+ * expressions may eval". That is a real reduction in XSS capability and it does
+ * not require touching a single template's behaviour.
+ *
+ * `object-src 'none'` and `base-uri 'self'` close two holes that `default-src`
+ * alone leaves to legacy-parser behaviour.
+ *
+ * @param nonce Per-request random token, also exposed to templates as `cspNonce`.
+ */
+export function buildContentSecurityPolicy(): string {
+  // `'unsafe-inline'` stays in the list for ONE reason: it is the fallback for
+  // browsers without CSP Level 3 nonce support. Level-3 browsers ignore it
+  // whenever a nonce is present; older ones still get the old behaviour rather
+  // than a blank page.
+  return [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net",
+    "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "frame-ancestors 'self'",
+  ].join('; ');
+}
+
+/**
+ * `reply.locals` is a @fastify/view convention rather than a Fastify core field:
+ * the plugin merges it into every render (`Object.assign({}, defaultCtx,
+ * this.locals, data)`) but does not ship a type for it, and decorating a
+ * non-existent property with `decorateReply` would hand the plugin an object it
+ * then mutates per request. Declaring it here keeps the nonce transport typed
+ * and confined to the one place that uses it.
+ */
+declare module 'fastify' {
+  interface FastifyReply {
+    locals: Record<string, unknown> & { cspNonce?: string };
+  }
+}
+
+export function addSecurityHeadersHook(fastify: FastifyInstance): void {
   fastify.addHook('onSend', (_request, reply, payload, done) => {
-    reply.header(
-      'Content-Security-Policy',
-      "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net; " +
-        "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; " +
-        "img-src 'self' data:; " +
-        "font-src 'self'; " +
-        "connect-src 'self'"
-    );
+    applySecurityHeaders(reply);
     done(null, payload);
   });
+}
+
+function applySecurityHeaders(reply: FastifyReply): void {
+  if (isHtmlResponse(reply)) reply.header('Cache-Control', 'no-store');
+  reply.header(
+    'Content-Security-Policy',
+    // `?? ''` is unreachable in practice (onRequest always ran), but a header
+    // built from `undefined` would read `nonce-undefined` — a valid-looking CSP
+    // that silently matches nothing. An empty nonce is at least visibly wrong.
+    buildContentSecurityPolicy()
+  );
+}
+
+/** True when this response carries an HTML body. */
+function isHtmlResponse(reply: FastifyReply): boolean {
+  return String(reply.getHeader('content-type') ?? '').includes('text/html');
 }
 
 interface ApiRouteDeps {

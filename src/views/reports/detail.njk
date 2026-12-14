@@ -27,7 +27,8 @@
     {% if report %}
     <button
       id="reanalyze-btn"
-      onclick="reanalyzeInterview('{{ interview.id }}')"
+      data-action="reanalyze"
+      data-interview-id="{{ interview.id }}"
       class="inline-flex items-center px-3 py-1.5 text-xs font-medium text-white bg-purple-600 rounded-md hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed"
     >
       <span id="reanalyze-text">重新分析</span>
@@ -74,7 +75,7 @@
   {% if report %}
   <div class="border-t pt-4">
     <h2 class="text-lg font-semibold mb-3">访谈分析总结</h2>
-    
+
     {# 报告内容卡片 #}
     <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
       {# 报告头部 #}
@@ -158,7 +159,7 @@
   {% endif %}
 </div>
 
-<script>
+<script nonce="{{ cspNonce }}">
 function showToast(msg, isError) {
   var t = document.createElement('div');
   t.className = 'fixed top-14 right-3 z-50 text-sm px-4 py-2.5 rounded-lg shadow-lg max-w-sm transition-all whitespace-pre-line';
@@ -238,5 +239,22 @@ function reanalyzeInterview(interviewId) {
     btn.classList.remove('animate-pulse');
   });
 }
+
+// FORWARD-COMPATIBILITY SHIM (issue #243), NOT a current security control.
+//
+// The CSP currently has NO nonce — it was reverted because `{{ cspNonce }}`
+// resolved to empty in every template and silently disabled the admin UI (see
+// docs/adr/ADR-0002). With `'unsafe-inline'` in force, `onclick` would work
+// exactly as well as this delegation, so this layer buys NO protection today.
+//
+// It is kept because reintroducing a nonce (issue #243) requires every inline
+// handler to be gone first; keeping the migration means that work is a header
+// change rather than a template rewrite. If a nonce is never reintroduced,
+// remove this layer — it is indirection without a payoff.
+document.addEventListener('click', function (e) {
+  var el = e.target && e.target.closest && e.target.closest('[data-action]');
+  if (!el) return;
+  if (el.dataset.action === 'reanalyze') reanalyzeInterview(el.dataset.interviewId);
+});
 </script>
 {% endblock %}

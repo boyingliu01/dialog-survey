@@ -1,35 +1,74 @@
 version: 1
+# Layer boundary rules — ENFORCED by xp-gate Gate 6 (adapters/gate-6-layers.sh).
+#
+# READ THIS BEFORE EDITING: Gate 6 reads `allowedImports` (and `forbiddenImports`).
+# It does NOT read `depends`. Until this note was written the file declared
+# `depends:` only, which Gate 6 has never parsed — measured 2026-12-07, the
+# checker's awk body contains zero occurrences of the string "depends". The file
+# therefore described an architecture that nothing enforced for ~8 months
+# (xp-gate #686 documented the same dead-config class upstream).
+#
+# `allowedImports` accepts EITHER a layer name (`utils`) or a path glob
+# (`src/utils/**`). Layer names are used here because they state the intent.
+#
+# `utils` and `generated` are cross-cutting leaves: every layer may use the
+# logger, the Prisma facade and small pure helpers. Declaring that explicitly is
+# what turns the remaining edges into real findings instead of noise —
+# 65 of the 113 violations first reported here were simply this missing grant.
 layers:
   api:
     pattern: "src/api/**"
-    depends: [services, integrations]
+    # Handlers orchestrate services; business rules must not be bypassed at the
+    # HTTP edge (AGENTS.md anti-pattern table).
+    #
+    # `repositories` is granted for TYPE-ONLY dependency injection: Fastify route
+    # factories declare `templateRepo: TemplateRepository` in their deps object so
+    # the composition root can inject a double. Measured 2026-12-07: all 6
+    # `src/api/** -> src/repositories/**` imports are `import type`, and there is
+    # no `new *Repository(` anywhere under src/api — i.e. zero runtime coupling.
+    # Gate 6's scanner is import-graph based and cannot see `import type`, so the
+    # grant is scoped and documented here rather than faked with a refactor that
+    # would only move the annotation. A *value* import from src/api would still
+    # be a violation of intent even though this rule permits it; the
+    # `no-raw-prisma-in-api` ast-grep rule (npm run lint:prisma) is the guard that
+    # keeps the runtime half honest.
+    allowedImports: [services, integrations, utils, generated, repositories]
+
   services:
     pattern: "src/services/**"
-    depends: [repositories, core, integrations]
+    allowedImports: [repositories, core, integrations, utils, generated]
+
   core:
     pattern: "src/core/**"
-    depends: [repositories]
+    # The dialog state machine drives services for side effects (LLM follow-ups,
+    # analysis, plan completion). This is intentional orchestration, so it is
+    # declared rather than hidden behind a `none` rule that would be baselined.
+    allowedImports: [services, repositories, utils]
+
   repositories:
     pattern: "src/repositories/**"
-    depends: []
+    allowedImports: [utils, core]
+
   integrations:
     pattern: "src/integrations/**"
-    depends: []
+    allowedImports: [utils]
+
   utils:
     # 门面 src/utils/prisma-client.ts 纯 re-export src/generated 符号；
     # src/utils/prisma-factory.ts 是 PrismaClient 唯一构造点（内部从门面导入）
     pattern: "src/utils/**"
-    depends: [generated]
+    allowedImports: [generated]
+
   generated:
     # Prisma 7 生成物（.ts 源码，gitignore 排除）；唯一消费方为 src/utils 门面
     pattern: "src/generated/**"
-    depends: []
+    allowedImports: []
 
 # PowerShell 在 xp-gate Gate 6 里是独立的一层校验（见 tools/Test-PowerShellArchitecture.ps1）。
 # 本仓库的 PowerShell 只有 scripts/ 下的独立工具脚本：互不 dot-source，也没有下层依赖，
-# 所以只有一层且 depends 为空。这不是为了消警告而写的占位——它如实描述现状，
+# 所以只有一层且 allowedImports 为空。这不是为了消警告而写的占位——它如实描述现状，
 # 并且一旦将来有脚本跨层引用就会失败。
 powershell:
   scripts:
     pattern: "scripts/**.ps1"
-    depends: []
+    allowedImports: []

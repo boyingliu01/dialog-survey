@@ -48,7 +48,7 @@
     {% block content %}{% endblock %}
   </main>
 
-  <script>
+  <script nonce="{{ cspNonce }}">
     // Global HTMX error handler: show error responses (4xx/5xx) as toast
     document.body.addEventListener('htmx:afterOnLoad', function(evt) {
       const xhr = evt.detail.xhr;

@@ -1,5 +1,6 @@
 import { type Browser, type BrowserContext, type Page, chromium } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { hasPlaywrightBrowser } from '../helpers/browser-available.js';
 import { loginAdminViaForm, stubE2EAdminCredentials } from './helpers/admin-login.js';
 import { closeE2EResources, createE2EServer } from './helpers/e2e-server.js';
 
@@ -7,7 +8,7 @@ import { closeE2EResources, createE2EServer } from './helpers/e2e-server.js';
 // Coverage mode adds significant overhead (instrumentation, slower DB queries)
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
-describe('Admin Core Paths (Playwright E2E)', () => {
+describe.skipIf(!hasPlaywrightBrowser())('Admin Core Paths (Playwright E2E)', () => {
   let cleanupServer: Awaited<ReturnType<typeof createE2EServer>> | undefined;
   let browser: Browser;
   let cleanupBrowser: Browser | undefined;

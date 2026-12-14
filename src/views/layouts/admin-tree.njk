@@ -27,7 +27,7 @@
     .status-dot-ACTIVE { background: #facc15; }
     .status-dot-WAITING { background: #fb923c; }
   </style>
-  <script>
+  <script nonce="{{ cspNonce }}">
     function toggleNode(defaultExpanded) {
       return { _expanded: defaultExpanded, toggle(node) { node._expanded = !node._expanded; } };
     }
@@ -79,7 +79,7 @@
   </div>
 
   <!-- Global HTMX: inject CSRF token into ALL requests -->
-  <script>
+  <script nonce="{{ cspNonce }}">
   function adminCsrfToken() {
     var csrfMeta = document.querySelector('meta[name="csrf-token"]');
     return csrfMeta ? csrfMeta.content : '';

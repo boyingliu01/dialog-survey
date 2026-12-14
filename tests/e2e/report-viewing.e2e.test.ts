@@ -1,5 +1,6 @@
 import { type Browser, type BrowserContext, type Page, chromium } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { hasPlaywrightBrowser } from '../helpers/browser-available.js';
 import {
   loginAdmin,
   renderedShellCsrfToken,
@@ -16,7 +17,7 @@ interface CleanupIds {
   templates: string[];
 }
 
-describe('Report Viewing (Playwright E2E)', () => {
+describe.skipIf(!hasPlaywrightBrowser())('Report Viewing (Playwright E2E)', () => {
   let server: Awaited<ReturnType<typeof createE2EServer>>;
   let cleanupServer: Awaited<ReturnType<typeof createE2EServer>> | undefined;
   let browser: Browser;

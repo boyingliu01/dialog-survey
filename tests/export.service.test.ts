@@ -12,6 +12,7 @@ import { ExportService, resetCjkFontWarningForTests } from '../src/services/expo
  * @covers 字体缺失时的 error 级报告、每进程仅一次、字体存在时正常导出
  */
 import type { PrismaClient } from '../src/utils/prisma-client.js';
+import { hasPlaywrightBrowser } from './helpers/browser-available.js';
 
 vi.mock('../src/utils/logger.js', () => ({
   info: vi.fn(),
@@ -62,180 +63,183 @@ describe('ExportService', () => {
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  describe('exportInterviewToPdf', () => {
-    it('should generate PDF with interview dialog and report', async () => {
-      mockPrisma.interview.findUnique.mockResolvedValue({
-        id: 'iv-1',
-        userId: 'user-001',
-        status: 'COMPLETED',
-        templateId: 'tpl-1',
-        planId: 'plan-1',
-        messages: [
-          { role: 'assistant', content: '你好,请介绍一下自己' },
-          { role: 'user', content: '答案A' },
-          { role: 'assistant', content: '能详细说说吗?' },
-          { role: 'user', content: '答案B' },
-        ],
-        responses: [
-          { questionId: 'Q1', content: '答案A', isFollowup: false, followupDepth: 0 },
-          { questionId: 'Q2', content: '答案B', isFollowup: true, followupDepth: 1 },
-        ],
-      });
-      mockPrisma.interviewPlan.findUnique.mockResolvedValue({
-        inviteeData: [{ userId: 'user-001', name: '张三', phone: '13800138000' }],
-      });
-      mockPrisma.analysisReport.findFirst.mockResolvedValue({
-        content: '报告内容\n关键发现：很好',
-        keyFindings: ['发现1'],
-        sentiment: 'positive',
-        recommendations: ['建议1'],
-      });
+  describe.skipIf(!hasPlaywrightBrowser({ requiredInCi: false }))(
+    'exportInterviewToPdf (needs chromium)',
+    () => {
+      it('should generate PDF with interview dialog and report', async () => {
+        mockPrisma.interview.findUnique.mockResolvedValue({
+          id: 'iv-1',
+          userId: 'user-001',
+          status: 'COMPLETED',
+          templateId: 'tpl-1',
+          planId: 'plan-1',
+          messages: [
+            { role: 'assistant', content: '你好,请介绍一下自己' },
+            { role: 'user', content: '答案A' },
+            { role: 'assistant', content: '能详细说说吗?' },
+            { role: 'user', content: '答案B' },
+          ],
+          responses: [
+            { questionId: 'Q1', content: '答案A', isFollowup: false, followupDepth: 0 },
+            { questionId: 'Q2', content: '答案B', isFollowup: true, followupDepth: 1 },
+          ],
+        });
+        mockPrisma.interviewPlan.findUnique.mockResolvedValue({
+          inviteeData: [{ userId: 'user-001', name: '张三', phone: '13800138000' }],
+        });
+        mockPrisma.analysisReport.findFirst.mockResolvedValue({
+          content: '报告内容\n关键发现：很好',
+          keyFindings: ['发现1'],
+          sentiment: 'positive',
+          recommendations: ['建议1'],
+        });
 
-      const pdfPath = await service.exportInterviewToPdf('iv-1');
+        const pdfPath = await service.exportInterviewToPdf('iv-1');
 
-      expect(pdfPath).toBeTruthy();
-      expect(pdfPath).toContain('.pdf');
-      const pdfBytes = readFileSync(pdfPath);
-      expect(pdfBytes.length).toBeGreaterThan(100);
-      expect(pdfBytes.toString().startsWith('%PDF')).toBe(true);
-    });
-
-    /**
-     * A missing CJK font used to degrade silently, which is how Docker images
-     * shipped rendering Chinese as boxes. The warning is the only signal an
-     * operator gets, so assert it fires and names the file.
-     */
-    it('reports at error level when the CJK font is absent from the assets dir', async () => {
-      // Issue #217: a missing font does not degrade gracefully — every exported
-      // PDF loses its Chinese text — so it is logged as an error, not a warning
-      // that scrolls past unread in a container log.
-      const { error } = await import('../src/utils/logger.js');
-      resetCjkFontWarningForTests();
-      mockPrisma.interview.findUnique.mockResolvedValue({
-        id: 'iv-1',
-        userId: 'user-001',
-        status: 'COMPLETED',
-        templateId: 'tpl-1',
-        planId: 'plan-1',
-        messages: [],
-        responses: [],
-      });
-      mockPrisma.interviewPlan.findUnique.mockResolvedValue({ inviteeData: [] });
-      mockPrisma.analysisReport.findFirst.mockResolvedValue(null);
-
-      await service.exportInterviewToPdf('iv-1');
-
-      expect(error).toHaveBeenCalledWith(
-        expect.stringContaining('CJK font missing'),
-        expect.objectContaining({ fontPath: join(tmpDir, 'fonts', 'NotoSansCJKsc-Regular.otf') })
-      );
-    });
-
-    it('reports the missing font only once per process', async () => {
-      const { error } = await import('../src/utils/logger.js');
-      resetCjkFontWarningForTests();
-      mockPrisma.interview.findUnique.mockResolvedValue({
-        id: 'iv-1',
-        userId: 'user-001',
-        status: 'COMPLETED',
-        templateId: 'tpl-1',
-        planId: 'plan-1',
-        messages: [],
-        responses: [],
-      });
-      mockPrisma.interviewPlan.findUnique.mockResolvedValue({ inviteeData: [] });
-      mockPrisma.analysisReport.findFirst.mockResolvedValue(null);
-      vi.mocked(error).mockClear();
-
-      await service.exportInterviewToPdf('iv-1');
-      await service.exportInterviewToPdf('iv-1');
-
-      const fontErrors = vi
-        .mocked(error)
-        .mock.calls.filter(([msg]) => String(msg).includes('CJK font missing'));
-      expect(fontErrors).toHaveLength(1);
-    });
-
-    it('should throw when interview not found', async () => {
-      mockPrisma.interview.findUnique.mockResolvedValue(null);
-
-      await expect(service.exportInterviewToPdf('iv-missing')).rejects.toThrow(
-        'Interview not found'
-      );
-    });
-
-    it('should work without report', async () => {
-      mockPrisma.interview.findUnique.mockResolvedValue({
-        id: 'iv-2',
-        userId: 'user-002',
-        status: 'ACTIVE',
-        templateId: 'tpl-1',
-        planId: null,
-        messages: [{ role: 'assistant', content: '你好' }],
-        responses: [{ questionId: 'Q1', content: '答案C', isFollowup: false, followupDepth: 0 }],
-      });
-      mockPrisma.analysisReport.findFirst.mockResolvedValue(null);
-
-      const pdfPath = await service.exportInterviewToPdf('iv-2');
-      expect(pdfPath).toBeTruthy();
-      expect(readFileSync(pdfPath).length).toBeGreaterThan(100);
-    });
-
-    it('should produce valid PDF with Chinese text when CJK font is available', async () => {
-      mockPrisma.interview.findUnique.mockResolvedValue({
-        id: 'iv-1',
-        userId: 'user-001',
-        status: 'COMPLETED',
-        templateId: 'tpl-1',
-        planId: null,
-        messages: [
-          { role: 'assistant', content: '请描述你的测试体验' },
-          { role: 'user', content: '测试中文回答' },
-        ],
-        responses: [
-          { questionId: 'Q1', content: '测试中文回答', isFollowup: false, followupDepth: 0 },
-        ],
-      });
-      mockPrisma.analysisReport.findFirst.mockResolvedValue({
-        content: '报告摘要内容',
-        keyFindings: ['关键发现一'],
-        sentiment: 'positive',
-        recommendations: ['改进建议'],
+        expect(pdfPath).toBeTruthy();
+        expect(pdfPath).toContain('.pdf');
+        const pdfBytes = readFileSync(pdfPath);
+        expect(pdfBytes.length).toBeGreaterThan(100);
+        expect(pdfBytes.toString().startsWith('%PDF')).toBe(true);
       });
 
-      const pdfPath = await service.exportInterviewToPdf('iv-1');
-      const pdfBytes = readFileSync(pdfPath);
+      /**
+       * A missing CJK font used to degrade silently, which is how Docker images
+       * shipped rendering Chinese as boxes. The warning is the only signal an
+       * operator gets, so assert it fires and names the file.
+       */
+      it('reports at error level when the CJK font is absent from the assets dir', async () => {
+        // Issue #217: a missing font does not degrade gracefully — every exported
+        // PDF loses its Chinese text — so it is logged as an error, not a warning
+        // that scrolls past unread in a container log.
+        const { error } = await import('../src/utils/logger.js');
+        resetCjkFontWarningForTests();
+        mockPrisma.interview.findUnique.mockResolvedValue({
+          id: 'iv-1',
+          userId: 'user-001',
+          status: 'COMPLETED',
+          templateId: 'tpl-1',
+          planId: 'plan-1',
+          messages: [],
+          responses: [],
+        });
+        mockPrisma.interviewPlan.findUnique.mockResolvedValue({ inviteeData: [] });
+        mockPrisma.analysisReport.findFirst.mockResolvedValue(null);
 
-      expect(pdfBytes.length).toBeGreaterThan(100);
-      expect(pdfBytes.toString().startsWith('%PDF')).toBe(true);
+        await service.exportInterviewToPdf('iv-1');
 
-      // When CJK font is available, PDF should have ToUnicode CMap for text extraction
-      const pdfStr = pdfBytes.toString('latin1');
-      expect(pdfStr).toMatch(/\/ToUnicode\s+\d+\s+\d+\s+R/);
-    });
-
-    it('should include invitee name and phone in PDF when available', async () => {
-      mockPrisma.interview.findUnique.mockResolvedValue({
-        id: 'iv-1',
-        userId: 'user-001',
-        status: 'COMPLETED',
-        templateId: 'tpl-1',
-        planId: 'plan-1',
-        messages: [{ role: 'assistant', content: '你好' }],
-        responses: [],
+        expect(error).toHaveBeenCalledWith(
+          expect.stringContaining('CJK font missing'),
+          expect.objectContaining({ fontPath: join(tmpDir, 'fonts', 'NotoSansCJKsc-Regular.otf') })
+        );
       });
-      mockPrisma.interviewPlan.findUnique.mockResolvedValue({
-        inviteeData: [{ userId: 'user-001', name: '李四', phone: '13900139000' }],
+
+      it('reports the missing font only once per process', async () => {
+        const { error } = await import('../src/utils/logger.js');
+        resetCjkFontWarningForTests();
+        mockPrisma.interview.findUnique.mockResolvedValue({
+          id: 'iv-1',
+          userId: 'user-001',
+          status: 'COMPLETED',
+          templateId: 'tpl-1',
+          planId: 'plan-1',
+          messages: [],
+          responses: [],
+        });
+        mockPrisma.interviewPlan.findUnique.mockResolvedValue({ inviteeData: [] });
+        mockPrisma.analysisReport.findFirst.mockResolvedValue(null);
+        vi.mocked(error).mockClear();
+
+        await service.exportInterviewToPdf('iv-1');
+        await service.exportInterviewToPdf('iv-1');
+
+        const fontErrors = vi
+          .mocked(error)
+          .mock.calls.filter(([msg]) => String(msg).includes('CJK font missing'));
+        expect(fontErrors).toHaveLength(1);
       });
-      mockPrisma.analysisReport.findFirst.mockResolvedValue(null);
 
-      const pdfPath = await service.exportInterviewToPdf('iv-1');
-      const pdfBytes = readFileSync(pdfPath);
+      it('should throw when interview not found', async () => {
+        mockPrisma.interview.findUnique.mockResolvedValue(null);
 
-      expect(pdfBytes.toString().startsWith('%PDF')).toBe(true);
-      expect(pdfBytes.length).toBeGreaterThan(100);
-    });
-  });
+        await expect(service.exportInterviewToPdf('iv-missing')).rejects.toThrow(
+          'Interview not found'
+        );
+      });
+
+      it('should work without report', async () => {
+        mockPrisma.interview.findUnique.mockResolvedValue({
+          id: 'iv-2',
+          userId: 'user-002',
+          status: 'ACTIVE',
+          templateId: 'tpl-1',
+          planId: null,
+          messages: [{ role: 'assistant', content: '你好' }],
+          responses: [{ questionId: 'Q1', content: '答案C', isFollowup: false, followupDepth: 0 }],
+        });
+        mockPrisma.analysisReport.findFirst.mockResolvedValue(null);
+
+        const pdfPath = await service.exportInterviewToPdf('iv-2');
+        expect(pdfPath).toBeTruthy();
+        expect(readFileSync(pdfPath).length).toBeGreaterThan(100);
+      });
+
+      it('should produce valid PDF with Chinese text when CJK font is available', async () => {
+        mockPrisma.interview.findUnique.mockResolvedValue({
+          id: 'iv-1',
+          userId: 'user-001',
+          status: 'COMPLETED',
+          templateId: 'tpl-1',
+          planId: null,
+          messages: [
+            { role: 'assistant', content: '请描述你的测试体验' },
+            { role: 'user', content: '测试中文回答' },
+          ],
+          responses: [
+            { questionId: 'Q1', content: '测试中文回答', isFollowup: false, followupDepth: 0 },
+          ],
+        });
+        mockPrisma.analysisReport.findFirst.mockResolvedValue({
+          content: '报告摘要内容',
+          keyFindings: ['关键发现一'],
+          sentiment: 'positive',
+          recommendations: ['改进建议'],
+        });
+
+        const pdfPath = await service.exportInterviewToPdf('iv-1');
+        const pdfBytes = readFileSync(pdfPath);
+
+        expect(pdfBytes.length).toBeGreaterThan(100);
+        expect(pdfBytes.toString().startsWith('%PDF')).toBe(true);
+
+        // When CJK font is available, PDF should have ToUnicode CMap for text extraction
+        const pdfStr = pdfBytes.toString('latin1');
+        expect(pdfStr).toMatch(/\/ToUnicode\s+\d+\s+\d+\s+R/);
+      });
+
+      it('should include invitee name and phone in PDF when available', async () => {
+        mockPrisma.interview.findUnique.mockResolvedValue({
+          id: 'iv-1',
+          userId: 'user-001',
+          status: 'COMPLETED',
+          templateId: 'tpl-1',
+          planId: 'plan-1',
+          messages: [{ role: 'assistant', content: '你好' }],
+          responses: [],
+        });
+        mockPrisma.interviewPlan.findUnique.mockResolvedValue({
+          inviteeData: [{ userId: 'user-001', name: '李四', phone: '13900139000' }],
+        });
+        mockPrisma.analysisReport.findFirst.mockResolvedValue(null);
+
+        const pdfPath = await service.exportInterviewToPdf('iv-1');
+        const pdfBytes = readFileSync(pdfPath);
+
+        expect(pdfBytes.toString().startsWith('%PDF')).toBe(true);
+        expect(pdfBytes.length).toBeGreaterThan(100);
+      });
+    }
+  );
 
   describe('exportInterviewToExcel', () => {
     it('should generate Excel with response rows', async () => {

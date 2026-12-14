@@ -1,5 +1,5 @@
 import { dingTalkCredentialsFromEnv } from '../integrations/dingtalk/client.js';
-import { error, info, warn } from './logger.js';
+import { error, info, warn } from '../utils/logger.js';
 
 /**
  * Startup summary of the configuration a deployment needs in order to work.

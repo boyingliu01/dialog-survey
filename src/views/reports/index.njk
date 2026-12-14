@@ -8,7 +8,7 @@
     <div><label class="block text-xs text-gray-500 mb-1">计划</label><select id="filter-plan" class="border rounded px-3 py-1.5 text-sm"><option value="">全部</option>{% for p in plans or [] %}<option value="{{ p.id }}" {% if filters and filters.planId == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
     <div><label class="block text-xs text-gray-500 mb-1">模板</label><select id="filter-template" class="border rounded px-3 py-1.5 text-sm"><option value="">全部</option>{% for t in templates or [] %}<option value="{{ t.id }}" {% if filters and filters.templateId == t.id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></div>
     <div><label class="block text-xs text-gray-500 mb-1">状态</label><select id="filter-status" class="border rounded px-3 py-1.5 text-sm"><option value="">全部</option><option value="COMPLETED" {% if filters and filters.status == 'COMPLETED' %}selected{% endif %}>已完成</option><option value="ACTIVE" {% if filters and filters.status == 'ACTIVE' %}selected{% endif %}>进行中</option><option value="PENDING" {% if filters and filters.status == 'PENDING' %}selected{% endif %}>待访谈</option></select></div>
-    <button onclick="applyFilters()" class="px-4 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700">筛选</button>
+    <button data-action="apply-filters" class="px-4 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700">筛选</button>
   </div>
 </div>
 
@@ -41,7 +41,7 @@
 </div>
 {% endif %}
 
-<script>
+<script nonce="{{ cspNonce }}">
 function applyFilters() {
   const plan = document.getElementById('filter-plan').value;
   const template = document.getElementById('filter-template').value;
@@ -52,5 +52,19 @@ function applyFilters() {
   if (status) url += 'status=' + status;
   window.location.href = url;
 }
+
+// FORWARD-COMPATIBILITY SHIM (issue #243), NOT a current security control.
+// The CSP currently has NO nonce — reverted because `{{ cspNonce }}` resolved to
+// empty in every template and silently disabled the admin UI (docs/adr/ADR-0002).
+// With `'unsafe-inline'` in force, `onclick` works exactly as well as this
+// delegation, so it buys NO protection today. Kept because reintroducing a nonce
+// (issue #243) needs every inline handler gone first, making that work a header
+// change rather than a template rewrite. If a nonce is never reintroduced, remove
+// this layer — it is indirection without a payoff.
+document.addEventListener('click', function (e) {
+  var el = e.target && e.target.closest && e.target.closest('[data-action]');
+  if (!el) return;
+  if (el.dataset.action === 'apply-filters') applyFilters();
+});
 </script>
 {% endblock %}
