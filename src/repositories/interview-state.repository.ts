@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { DEFAULT_MAX_FOLLOWUPS, type InterviewState } from '../core/types/index.js';
 import { error, info } from '../utils/logger.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
@@ -95,6 +96,32 @@ function assertVersionMatches(
       true
     );
   }
+}
+
+/**
+ * What `saveFullState` resolves to. There is exactly ONE variant, deliberately:
+ * the failure path THROWS (`handleFullSaveFailure` rethrows as
+ * `StatePersistenceError`), so a resolved value is always a success.
+ *
+ * Hence this is a success payload with required fields, NOT a discriminated
+ * union — a union of one variant discriminates nothing.
+ *
+ * Declaring `messageIds` as required is what makes a caller that forgets to read
+ * it — or a double returning a bare `{ success }` — a COMPILE error instead of a
+ * runtime `undefined` an optional chain would hide.
+ */
+export interface FullStateSaveResult {
+  success: true;
+  newVersion: number;
+  /**
+   * Ids of the messages written by this call, in insertion order.
+   *
+   * Always non-empty for a turn (`stageAssistantReply` appends exactly one
+   * assistant message), but that is a CONTRACT, not a type-level guarantee:
+   * `string[]` admits `[]`, so callers must not read `[length - 1]` as
+   * non-undefined without checking.
+   */
+  messageIds: string[];
 }
 
 /** A persistence error the caller has declared worth retrying. */
@@ -256,7 +283,10 @@ export class InterviewStateRepository {
     interviewId: string,
     state: InterviewState,
     retryCount = 0
-  ): Promise<{ success: boolean; newVersion: number }> {
+  ): Promise<FullStateSaveResult> {
+    // Ids of the rows this call writes, surfaced so the delivery outcome can be
+    // attributed to an EXACT message (issue #234 / walkthrough AR-01).
+    let writtenMessageIds: string[] = [];
     try {
       const updatedInterview = await this.prisma.$transaction(async (tx) => {
         const interview = await tx.interview.findUnique({
@@ -266,11 +296,21 @@ export class InterviewStateRepository {
         assertVersionMatches(interviewId, interview, state.originalVersion);
 
         if (state.pendingMessages.length > 0) {
+          // Ids are generated HERE rather than read back: `createMany` does not
+          // return them, and re-reading by (createdAt, id) would make the write
+          // path depend on a read capability every mocked `tx` would have to grow.
+          writtenMessageIds = state.pendingMessages.map(() => randomUUID());
           await tx.message.createMany({
-            data: state.pendingMessages.map((m) => ({
+            data: state.pendingMessages.map((m, index) => ({
+              id: writtenMessageIds[index],
               interviewId,
               role: m.role,
               content: m.content,
+              // Issue #234: carry the delivery outcome the sender actually
+              // observed. Writing nothing here is what made the startup resend
+              // unable to tell a failed send from a successful one, so it re-sent
+              // to every non-terminal interview on every restart.
+              ...(m.delivered === undefined ? {} : { delivered: m.delivered }),
             })),
           });
         }
@@ -320,7 +360,7 @@ export class InterviewStateRepository {
         version: updatedInterview.version,
       });
 
-      return { success: true, newVersion: updatedInterview.version };
+      return { success: true, newVersion: updatedInterview.version, messageIds: writtenMessageIds };
     } catch (err) {
       return this.handleFullSaveFailure(err, interviewId, state, retryCount);
     }
@@ -340,7 +380,7 @@ export class InterviewStateRepository {
     interviewId: string,
     state: InterviewState,
     retryCount: number
-  ): Promise<{ success: boolean; newVersion: number }> {
+  ): Promise<FullStateSaveResult> {
     if (isRetryablePersistenceError(err) && retryCount < MAX_RETRIES) {
       info('Retrying full state save', { interviewId, retryCount: retryCount + 1 });
       return this.saveFullState(interviewId, state, retryCount + 1);
@@ -354,6 +394,46 @@ export class InterviewStateRepository {
       });
     }
     throw asPersistenceError(err, 'Failed to save full state');
+  }
+
+  /**
+   * Record whether an assistant message reached the user (issue #234).
+   *
+   * Prefers the EXACT row: `saveFullState` returns the ids it wrote, so the
+   * caller knows which message it just tried to send and no matching heuristics
+   * are involved (content matching could never be made race-free — two identical
+   * replies sent before either is stamped are indistinguishable by text).
+   *
+   * Without an id it falls back to "newest assistant row with this content whose
+   * outcome is still unknown". The `delivered: null` guard makes that fallback
+   * safe to repeat but cannot make it unique, which is why the id path is the
+   * documented default.
+   *
+   * Returns the number of rows touched: 0 means the outcome could not be
+   * attributed, and the caller logs that rather than pretending it landed.
+   */
+  async markAssistantMessageDelivery(request: {
+    interviewId: string;
+    content: string;
+    delivered: boolean;
+    messageId?: string;
+  }): Promise<number> {
+    const { interviewId, content, delivered, messageId } = request;
+    if (messageId !== undefined) {
+      const updated = await this.prisma.message.updateMany({
+        where: { id: messageId, interviewId },
+        data: { delivered },
+      });
+      return updated.count;
+    }
+    const latest = await this.prisma.message.findFirst({
+      where: { interviewId, role: 'assistant', content, delivered: null },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    if (!latest) return 0;
+    await this.prisma.message.update({ where: { id: latest.id }, data: { delivered } });
+    return 1;
   }
 
   async createInterview(userId: string, templateId: string): Promise<string> {

@@ -90,7 +90,14 @@ DASHSCOPE_API_KEY=<YOUR_LLM_API_KEY>  # LLM API key
 DINGTALK_CLIENT_ID=<YOUR_CLIENT_ID>   # DingTalk Stream credentials
 DINGTALK_CLIENT_SECRET=<YOUR_CLIENT_SECRET>
 DINGTALK_AGENT_ID=<YOUR_AGENT_ID>
-DISABLE_STARTUP_RESEND=            # Optional: 1/true/yes skips the startup resend of unsent messages
+DISABLE_STARTUP_RESEND=            # Optional: 1/true/yes skips the startup resend of unsent messages.
+                                 # Issue #234: since v1.19.3 the resend only targets interviews whose
+                                 # last assistant message is KNOWN to have failed, or whose delivery
+                                 # outcome is unknown (rows written before the `Message.delivered`
+                                 # column existed). A reply DingTalk already accepted is never
+                                 # re-sent, so an ordinary restart no longer disturbs anyone.
+                                 # Set this to 1 during an upgrade window if you want ZERO outbound
+                                 # traffic, then remove it once the deployment is healthy.
 LOG_LEVEL=info                   # info | warn | error (debug for troubleshooting)
 
 # Admin browser login (required for the admin UI)
@@ -212,11 +219,29 @@ runner stage only receives what `dist/` actually imports. Measured: `node_module
 > pointer file instead — right name, right path, right extension — and the image
 > then builds and runs while every exported PDF renders Chinese as blank boxes.
 > The build now **fails** with an explicit message instead
-> (`scripts/verify-font-asset.mjs`), so run this first:
+> (`scripts/verify-font-asset.mjs`), so obtain the real font first.
+>
+> **If this directory is a git clone with `git-lfs` installed:**
 >
 > ```bash
 > git lfs install && git lfs pull
 > ```
+>
+> **If there is no git here** — a GitHub source tarball (`codeload`), an air-gapped
+> copy, or a host without `git-lfs` — `git lfs pull` is not an option, and issue #236
+> is that the error used to name it anyway. Download the LFS object directly; note
+> the **`media.githubusercontent.com/media/`** host, because the `raw.` host serves
+> the 133-byte pointer for the same path and reproduces the bug:
+>
+> ```bash
+> REF=v1.19.3   # or 'main'
+> curl -fL -o assets/fonts/NotoSansCJKsc-Regular.otf \
+>   "https://media.githubusercontent.com/media/boyingliu01/dialog-survey/${REF}/assets/fonts/NotoSansCJKsc-Regular.otf"
+> node scripts/verify-font-asset.mjs    # expect: OK ... magic 4f54544f, 15.7 MB
+> ```
+>
+> The download is verifiable against the pointer's own `oid`: v1.19.3 is 16,437,340
+> bytes, sha256 `51792f60…6188b3`. Check it with `sha256sum` before building.
 
 ```bash
 docker build -t dialog-survey:latest .

@@ -283,9 +283,19 @@ describe('InterviewStateRepository', () => {
 
       const result = await repository.saveFullState('interview-123', state);
 
-      expect(result).toEqual({ success: true, newVersion: 6 });
+      // `toMatchObject`, not `toEqual`: the return value now also carries
+      // `messageIds` (code-walkthrough AR-01), and this assertion's intent has
+      // always been "the save succeeded at version 6", not "these are the only
+      // two fields that exist".
+      expect(result).toMatchObject({ success: true, newVersion: 6 });
       expect(mockPrisma.message.createMany).toHaveBeenCalledWith({
-        data: [{ interviewId: 'interview-123', role: 'user', content: 'new message' }],
+        data: [
+          expect.objectContaining({
+            interviewId: 'interview-123',
+            role: 'user',
+            content: 'new message',
+          }),
+        ],
       });
       expect(mockPrisma.response.createMany).toHaveBeenCalledWith({
         data: [
