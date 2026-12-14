@@ -13,8 +13,15 @@
 >   （`chromium.executablePath()` 存在，`chromium.launch()` 成功）
 > - CI：`e2e-tests` job 刚装完浏览器，探针却说没装 → 抛错 → job 失败
 >
-> 修复后（改为 `existsSync(chromium.executablePath())`）实测：
-> **2464 passed / 85 skipped → 2540 passed / 4 skipped**，E2E 真实执行。
+> 修复后（改为 `existsSync(chromium.executablePath())`）实测，**在两个不同的测试集上**：
+>
+> | 测试集 | 修复前 | 修复后 |
+> |---|---:|---:|
+> | 本 PR 分支（`pr1-csp-nonce`） | 2438 passed / 85 skipped | **2490 passed / 4 skipped** |
+> | 合并全部 5 个 PR 后 | — | **2540 passed / 4 skipped** |
+>
+> 两个数字都真实，差别来自测试集本身：PR2–PR5 各自带新测试。引用时请说明是哪一个，
+> 否则会读成"同一份代码有 50 个测试的出入"。
 >
 > 下面的机制描述（CI 抛错、互斥配对）仍然正确，只有"为什么跳过"这一项归因作废。
 > 这类错误值得留着：一个"看起来在工作"的探针，比没有探针更难发现。
