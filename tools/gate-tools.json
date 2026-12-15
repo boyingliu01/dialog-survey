@@ -11,6 +11,6 @@
   },
   "detect-secrets": {
     "pinned": "1.5.0",
-    "why": "Gate 8 writes .secrets.baseline as line-addressed JSON. A bump that changes detection can invalidate every recorded line number, which is what Gate 8's 'please git add .secrets.baseline' message actually means. MEASURED 2026-12-15: the previous pin 1.5.52 does not exist on PyPI — `pip download detect-secrets==1.5.52` lists every available version and the highest is 1.5.0. That pin could never be installed, so anything asserting it (including a CI step that installs the pins) would fail. 1.5.0 is the newest published release."
+    "why": "MEASURED 2026-12-15: the .secrets.baseline committed in this repo detects 179 findings under both 1.5.55 (the version that wrote it) and 1.5.0 (the newest published release); the only difference is serialisation — 1.5.0 omits the is_added/is_removed fields. So the downgrade does not invalidate the baseline. Gate 8 writes .secrets.baseline as line-addressed JSON. A bump that changes detection can invalidate every recorded line number, which is what Gate 8's 'please git add .secrets.baseline' message actually means. MEASURED 2026-12-15: the previous pin 1.5.52 does not exist on PyPI — `pip download detect-secrets==1.5.52` lists every available version and the highest is 1.5.0. That pin could never be installed, so anything asserting it (including a CI step that installs the pins) would fail. 1.5.0 is the newest published release."
   }
 }

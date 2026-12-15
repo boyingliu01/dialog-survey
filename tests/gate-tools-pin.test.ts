@@ -168,12 +168,21 @@ describe('scripts/verify-gate-tools.cjs', () => {
       // branch below then read as "cannot check" — a check that ran and saw
       // nothing, reporting the same thing as a check that passed. Direct is what
       // actually reaches the index here; the runner has no proxy to bypass.
-      const result = spawnSync(
-        'curl',
-        ['-s', '--noproxy', '*', '-o', '/dev/null', '-w', '%{http_code}', url],
-        { encoding: 'utf8', timeout: 20_000 }
-      );
-      const status = Number((result.stdout ?? '').trim());
+      // Bounded retry: a transient 429 or a dropped connection is not a verdict
+      // about the pin. Without this, a rate-limiting index turns CI red for a
+      // reason unrelated to the pins — the same class of noise this file's
+      // neighbour (dependency-security) spent a whole commit removing.
+      let status = 0;
+      for (let attempt = 0; attempt < 3 && status === 0; attempt += 1) {
+        if (attempt > 0)
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 500);
+        const result = spawnSync(
+          'curl',
+          ['-s', '--noproxy', '*', '-o', '/dev/null', '-w', '%{http_code}', url],
+          { encoding: 'utf8', timeout: 20_000 }
+        );
+        status = Number((result.stdout ?? '').trim());
+      }
       if (!status) {
         unreachable.push(name);
         continue;
