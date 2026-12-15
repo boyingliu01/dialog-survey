@@ -127,7 +127,12 @@ function sameInstallation(name) {
   // do not claim the two versions describe the same thing.
   const cut = binary.lastIndexOf('/');
   if (cut < 0) return false;
-  return (binary.slice(0, cut) || '/') === dir.replace(/\/$/, '');
+  // `\/+$`, not `\/$`: `sysconfig` never reports `//` today, but stripping ONE
+  // trailing slash turns `//` into `/` instead of into the root it names, which
+  // would compare unequal to a root-level binary. Measured before the change:
+  //   '//'               -> '/'   (wrong, should be '')
+  //   '/usr/local/bin/'  -> '/usr/local/bin'
+  return (binary.slice(0, cut) || '/') === dir.replace(/\/+$/, '');
 }
 
 /** Both output streams joined: some tools print versions to stderr. */
