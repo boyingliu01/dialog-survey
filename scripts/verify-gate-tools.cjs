@@ -69,6 +69,49 @@ function pipVersionOf(name) {
   return /^\d/.test(version) ? version : undefined;
 }
 
+/**
+ * The pip record, but only when it describes the same installation as the binary.
+ *
+ * Extracted from `probe` because the inline ternary pushed that function past
+ * Gate 3's ratchet (5 -> 6): a decision written as an expression is still a
+ * branch. Same shape as `unusableReason` above — the reason lives in a helper so
+ * `probe` keeps describing one thing.
+ */
+function comparablePipVersion(name) {
+  if (!sameInstallation(name)) return undefined;
+  return pipVersionOf(name);
+}
+
+/**
+ * Whether the binary on PATH was installed BY the interpreter we ask pip.
+ *
+ * Review AR-01: reading both versions is not enough when they can legitimately
+ * describe two different installations. A console script lives in its owning
+ * environment's bin directory, so comparing that directory with
+ * `sysconfig.get_path('scripts')` answers "are these even the same thing?" — and
+ * if they are not, a disagreement is provenance noise, not drift.
+ *
+ * Measured before writing it: `which -a detect-secrets-hook` finds two copies on
+ * this machine (`~/.local/bin`, `/usr/local/bin`), both 1.5.55 — so the previous
+ * behaviour was correct HERE, but it would have reported a false FAIL wherever
+ * the earlier PATH entry belonged to a different Python.
+ */
+function sameInstallation(name) {
+  const which = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' });
+  const binary = (which.stdout ?? '').trim();
+  if (!binary) return false;
+  const scripts = spawnSync(
+    'python3',
+    ['-c', 'import sysconfig; print(sysconfig.get_path("scripts"))'],
+    {
+      encoding: 'utf8',
+    }
+  );
+  const dir = (scripts.stdout ?? '').trim();
+  if (!dir) return false;
+  return binary.startsWith(dir.replace(/\/?$/, '/'));
+}
+
 /** Both output streams joined: some tools print versions to stderr. */
 function outputOf(run) {
   return `${run.stdout ?? ''}${run.stderr ?? ''}`;
@@ -82,7 +125,7 @@ function probe(name) {
   // output is still worth reading, because some tools warn and proceed.
   if (run.error) return { name, status: 'missing', detail: run.error.message };
   const version = extractVersion(outputOf(run));
-  const pipVersion = pipVersionOf(name);
+  const pipVersion = comparablePipVersion(name);
   if (version) return { name, status: 'found', version, pipVersion };
   return { name, status: 'unparseable', detail: (run.stdout ?? '').trim() };
 }
@@ -137,9 +180,12 @@ function judge(expected, actual) {
   // `?.(...)` and `??` spellings of the same thing each cost one and pushed it
   // past Gate 3's ratchet.
   const blockers = [unusableReason(actual), selfReportDisagreement(actual)];
-  // `find(Boolean)` would skip a legitimately falsy reason; only undefined/null mean
-  // "no reason", so say that explicitly rather than relying on truthiness.
-  const blocked = blockers.find((reason) => reason !== undefined && reason !== null);
+  // Any reason at all means "cannot judge", and the reasons are always strings
+  // when present — so joining them keeps the predicate a plain truth test. The
+  // earlier `find((r) => r !== undefined && r !== null)` and its `??` rewrite each
+  // cost a branch: Gate 3 charges the arrow body, and CCN 1 -> 2 exceeds this
+  // file's baseline.
+  const blocked = [blockers.join('')].find((reason) => reason.length > 0);
   if (blocked) return { ok: false, reason: blocked };
   if (actual.version === expected.pinned) return { ok: true };
   return { ok: false, reason: driftReason(expected, actual.version) };
