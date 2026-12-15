@@ -16,14 +16,11 @@ lib/
 # scripts/lib/font-slug.mjs out of the repository while it sat on disk and every
 # local test passed.
 #
-# Why this negation works, stated correctly (an earlier version of this comment
-# gave a wrong counter-example, measured 2026-12-15): git cannot re-include a path
-# whose ANCESTOR directory is excluded. `lib/` is a name pattern that matches the
-# `lib` component anywhere, but it excludes no ancestor of `scripts/lib/`, so the
-# negation applies. What WOULD break it is a rule that excludes an ancestor — with
-# `scripts/` in .gitignore, `git check-ignore` still reports scripts/lib/x.mjs as
-# ignored despite this line. (`/lib/**` is irrelevant either way: root-anchored, it
-# never matched `scripts/lib` to begin with.)
+# Why this negation works: git cannot re-include a path whose ANCESTOR directory
+# is excluded. `lib/` is a name pattern matching the `lib` component anywhere, but
+# it excludes no ancestor of `scripts/lib/`, so the negation applies. What WOULD
+# break it is a rule excluding an ancestor — with `scripts/` in .gitignore,
+# `git check-ignore` still reports scripts/lib/x.mjs as ignored despite this line.
 !scripts/lib/
 lib64/
 parts/
