@@ -96,6 +96,12 @@ describe('scripts/verify-gate-tools.cjs', () => {
   });
 
   // Only meaningful where the tools are installed; see toolchainInstalled() above.
+  // SKIPPED HERE because this machine has no pinned toolchain installed (lizard,
+  // semgrep, detect-secrets). That is the guard working as designed: the two cases
+  // below compare the pins against what is ACTUALLY on PATH, and with nothing on
+  // PATH there is nothing to compare. The alternative — asserting against an empty
+  // set — would pass while checking nothing, which is the failure this file exists
+  // to catch. `scripts/verify-gate-tools.cjs` reports the same state directly.
   it.skipIf(!toolchainInstalled())('reports the real toolchain as matching', () => {
     const { code, stdout } = runVerifier();
     expect(code).toBe(0);

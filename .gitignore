@@ -14,10 +14,16 @@ lib/
 # scripts/lib holds importable ESM helpers. The `lib/` rule above is the Python
 # packaging pattern and matched this directory too, which silently kept
 # scripts/lib/font-slug.mjs out of the repository while it sat on disk and every
-# local test passed. Verified: `git check-ignore -v scripts/lib/*.mjs` reports
-# nothing. A negation cannot re-include a path whose PARENT directory is excluded
-# — that is why this works for `lib/` (a name pattern, not a directory
-# exclusion) and would NOT work if the rule were written `/lib/**`.
+# local test passed.
+#
+# Why this negation works, stated correctly (an earlier version of this comment
+# gave a wrong counter-example, measured 2026-12-15): git cannot re-include a path
+# whose ANCESTOR directory is excluded. `lib/` is a name pattern that matches the
+# `lib` component anywhere, but it excludes no ancestor of `scripts/lib/`, so the
+# negation applies. What WOULD break it is a rule that excludes an ancestor — with
+# `scripts/` in .gitignore, `git check-ignore` still reports scripts/lib/x.mjs as
+# ignored despite this line. (`/lib/**` is irrelevant either way: root-anchored, it
+# never matched `scripts/lib` to begin with.)
 !scripts/lib/
 lib64/
 parts/
