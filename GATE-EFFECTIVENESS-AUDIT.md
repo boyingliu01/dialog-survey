@@ -95,3 +95,42 @@ api:
 1. 修 `architecture.yaml` / 消除 api→repositories 直连，让 Gate 6 回到"只拦新增"
 2. 更新 `tools/gate-tools.json` 的 detect-secrets pin 到 1.5.55
 3. 再按 CSP → #234 → Dependabot → plans.ts 拆分 → #236 推进
+
+## 附：一个仍然存在但**无法在 CI 中复现**的失败模式（2026-12-14 发现）
+
+缺 CJK 字体是静默的数据损失：PDF 导出成功，中文全部空白（#217）。`scripts/verify-font-asset.mjs` 会检查字节并在 LFS 指针时硬失败，Dockerfile 的两个阶段都调用它。
+
+**但没有任何 CI job 能复现这个失败。** 实测经过：
+
+1. 本机没有 git-lfs，`assets/fonts/NotoSansCJKsc-Regular.otf` **就是 133 字节的 LFS 指针**
+2. 在这台机器上跑全量测试：**2526 passed / 4 skipped / 0 failed**
+
+即：**整个测试套件在字体是 LFS 指针时仍然全绿。** 原因有两层：
+
+| 层 | 为什么没发现 |
+|---|---|
+| 单元/集成测试 | `export.service.test.ts` 的 PDF 用例需要 Chromium，本机没有 → 跳过；其余测试不读字体字节 |
+| `e2e-tests` job | `npx playwright install --with-deps chromium` 的 `--with-deps` **会安装系统 CJK 字体**，于是 Chromium 回退到系统字体，即使仓库里的 `.otf` 是指针也能渲染出中文 |
+
+而唯一真正检查字节的 `verify-font-asset.mjs` 只在 `docker build` 里跑，`docker build` 不在 PR 的 12 个 job 里。
+
+### 建议的最小修法
+
+给 PR workflow 加一个 job，直接调用现有脚本，**并反向验证它会失败**：
+
+```yaml
+  font-asset-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { lfs: true }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: '.nvmrc' }
+      - run: node scripts/verify-font-asset.mjs
+      - name: Verify it FAILS on a pointer
+        run: |
+          node -e "require('fs').writeFileSync('assets/fonts/NotoSansCJKsc-Regular.otf','version https://git-lfs.github.com/spec/v1\noid sha256:'+'0'.repeat(64)+'\nsize 1\n')"
+          ! node scripts/verify-font-asset.mjs
+```
+
+第二条是关键：**只测「通过」的检查，不知道自己在字体缺失时是否真的拦得住。**

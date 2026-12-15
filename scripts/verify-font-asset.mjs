@@ -77,7 +77,14 @@ function fontFetchHints(ref = process.env.FONT_REF ?? 'v1.19.3') {
     // not one they must assemble from three variables.
     '      (FONT_REF=<your tag or branch> overrides the ref above)',
     '      then confirm: node scripts/verify-font-asset.mjs',
+    // NOT verified end-to-end from the machine this was written on: that host
+    // cannot reach github.com at all, so the line below is derived from the
+    // pointer's recorded oid and the documented media-endpoint behaviour, not from
+    // a successful download. Said out loud because an operator deciding whether to
+    // trust a remedy deserves to know which parts were tested.
     '      private forks: media.githubusercontent.com needs a token for them.',
+    '      offline / air-gapped: this route needs network access. Copy the font in',
+    '      from another machine, then re-run this script to confirm the bytes.',
     '  (c) CI: set `lfs: true` on actions/checkout.',
     'Skipping this does NOT fail loudly downstream — the image builds and runs, and',
     'every exported PDF silently renders Chinese as blank boxes (issue #217).',
