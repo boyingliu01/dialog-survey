@@ -261,6 +261,86 @@ function invitationBody(planName: string, invitationPrompt: string): string {
   return `您被邀请参与 **"${planName}"** 访谈。请在聊天中回复任意消息即可开始访谈。`;
 }
 
+/** Batches can hold hundreds of rows; the default interactive timeout is 5s. */
+const IMPORT_TRANSACTION_TIMEOUT_MS = 30_000;
+
+/**
+ * Create one PENDING interview per imported row and return their ids.
+ *
+ * Sequential rather than `createMany` because the caller needs the generated ids
+ * (they become the API response's `interviewIds`), and `createMany` does not
+ * return them on every provider.
+ */
+async function createPendingInterviews(
+  tx: Prisma.TransactionClient,
+  plan: { templateId: string },
+  planId: string,
+  rows: ImportMemberRow[]
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (const row of rows) {
+    const interview = await tx.interview.create({
+      data: {
+        userId: row.userId,
+        templateId: plan.templateId,
+        planId,
+        status: 'PENDING',
+        maxFollowups: DEFAULT_MAX_FOLLOWUPS,
+      },
+    });
+    ids.push(interview.id);
+  }
+  return ids;
+}
+
+/**
+ * One import's writes, as a single transaction step.
+ *
+ * Extracted from `importMembers` (63 lines). What is worth preserving, and is
+ * the reason this lives in one function rather than three calls at the call
+ * site, is that the three writes are all-or-nothing: an interview created
+ * without its invitee entry would show up as an interviewable member the plan
+ * cannot name, and an audit row without the interviews would claim work that
+ * never happened.
+ */
+async function writeImportedMembers(
+  tx: Prisma.TransactionClient,
+  params: {
+    plan: { templateId: string; inviteeData: unknown };
+    planId: string;
+    newRows: ImportMemberRow[];
+    skipped: number;
+    totalRows: number;
+  }
+): Promise<string[]> {
+  const { plan, planId, newRows, skipped, totalRows } = params;
+  const ids = await createPendingInterviews(tx, plan, planId, newRows);
+
+  // The invitee list is the plan's own record of who was invited, and it is
+  // rebuilt from what is ALREADY there plus the new rows — never from the rows
+  // alone, or a second import would erase the first one's names.
+  await tx.interviewPlan.update({
+    where: { id: planId },
+    data: {
+      inviteeData: [
+        ...inviteesOf(plan),
+        ...newRows.map(inviteeRowOf),
+      ] as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  await tx.auditLog.create({
+    data: {
+      action: 'BATCH_IMPORT',
+      entityType: 'InterviewPlan',
+      entityId: planId,
+      details: JSON.stringify({ imported: newRows.length, skipped, totalRows }),
+    },
+  });
+
+  return ids;
+}
+
 export class InterviewPlanService extends InterviewPlanSendService {
   private dingTalkClient: DingTalkClient;
   private streamClient?: DingTalkStreamClient | undefined;
@@ -556,45 +636,12 @@ export class InterviewPlanService extends InterviewPlanSendService {
     // either, because no state changed.
     if (newRows.length === 0) return { imported: 0, skipped, interviewIds: [] };
 
-    const interviewIds = await this.prisma.$transaction(async (tx) => {
-      const ids: string[] = [];
-      for (const row of newRows) {
-        const interview = await tx.interview.create({
-          data: {
-            userId: row.userId,
-            templateId: plan.templateId,
-            planId,
-            status: 'PENDING',
-            maxFollowups: DEFAULT_MAX_FOLLOWUPS,
-          },
-        });
-        ids.push(interview.id);
-      }
-
-      const existingInvitees = inviteesOf(plan);
-      const newInvitees = newRows.map(inviteeRowOf);
-      await tx.interviewPlan.update({
-        where: { id: planId },
-        data: {
-          inviteeData: [...existingInvitees, ...newInvitees] as unknown as Prisma.InputJsonValue,
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          action: 'BATCH_IMPORT',
-          entityType: 'InterviewPlan',
-          entityId: planId,
-          details: JSON.stringify({
-            imported: newRows.length,
-            skipped,
-            totalRows: rows.length,
-          }),
-        },
-      });
-
-      return ids;
-    });
+    const interviewIds = await this.prisma.$transaction(
+      (tx) => writeImportedMembers(tx, { plan, planId, newRows, skipped, totalRows: rows.length }),
+      // A batch can be hundreds of rows; the default 5s interactive timeout is
+      // sized for single-row writes.
+      { timeout: IMPORT_TRANSACTION_TIMEOUT_MS }
+    );
 
     return { imported: newRows.length, skipped, interviewIds };
   }

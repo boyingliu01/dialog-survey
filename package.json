@@ -48,7 +48,8 @@
     "start": "node dist/src/server-entry.js",
     "deploy": "bash scripts/deploy.sh",
     "loadtest": "tsx scripts/loadtest/run-loadtest.ts",
-    "test:mutation:verify": "node scripts/mutation-test.mjs --verify-report"
+    "test:mutation:verify": "node scripts/mutation-test.mjs --verify-report",
+    "verify:plan-split": "node scripts/verify-plan-split.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.2.0",

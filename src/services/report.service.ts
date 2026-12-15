@@ -51,62 +51,104 @@ export async function generateReport(
 ): Promise<Report> {
   info('Generating report', { interviewId, qaCount: qaPairs.length });
 
-  const qaText = qaPairs.map((qa) => `Q: ${qa.question}\nA: ${qa.answer}`).join('\n\n');
-  const prompt = promptService.render('generateReport', {
-    topic,
-    qaPairs: qaText,
-  });
-
-  const llm = OpenAICompatibleLLM.fromEnv();
-
   try {
-    const response = await withRetry(() =>
-      llm.chat({
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: 3000,
-      })
-    );
-
-    const content = response.content;
-
-    if (!content || content.trim().length === 0) {
+    const content = await requestReportContent(topic, qaPairs);
+    if (!content) {
       error('LLM returned empty content, using fallback', { interviewId });
-      // `usedLLM` must be stamped here too, exactly as on the throw path. This
-      // returned the bare fallback, so a model that answered with an empty body
-      // produced a report whose `usedLLM` was `undefined` while a model that
-      // threw produced `false` -- two spellings of "degraded" for the same
-      // outcome, and the caller checking `=== false` missed half the outages.
-      return { ...createFallbackReport(interviewId, topic, qaPairs), usedLLM: false };
+      return degradedReport(interviewId, topic, qaPairs);
     }
-
-    const parsed = parseReportContent(content);
-
-    const report: Report = {
-      interviewId,
-      content,
-      keyFindings: parsed.keyFindings,
-      sentiment: parsed.sentiment,
-      recommendations: parsed.recommendations,
-      generatedAt: new Date(),
-      usedLLM: true,
-    };
-
-    info('LLM report generated successfully', {
-      interviewId,
-      contentLength: content.length,
-      keyFindingsCount: parsed.keyFindings.length,
-      recommendationsCount: parsed.recommendations.length,
-    });
-
-    await saveReport(report);
-    return report;
+    return await finalizeReport(interviewId, content);
   } catch (e) {
     const errorMsg = e instanceof Error ? e.message : 'Unknown error';
     error('LLM report generation FAILED, using fallback', { interviewId, error: errorMsg });
-    const fallbackReport = createFallbackReport(interviewId, topic, qaPairs);
-    fallbackReport.usedLLM = false;
-    return fallbackReport;
+    return degradedReport(interviewId, topic, qaPairs);
   }
+}
+
+/**
+ * Ask the model for the report body, answering `null` when it returned nothing.
+ *
+ * `null` rather than the content because "the model answered with an empty
+ * string" and "the model threw" are different events that share one outcome —
+ * the caller has to treat both as degraded, and a falsy string makes that
+ * accidental rather than stated.
+ */
+async function requestReportContent(
+  topic: string,
+  qaPairs: Array<{ question: string; answer: string }>
+): Promise<string | null> {
+  const qaText = qaPairs.map((qa) => `Q: ${qa.question}\nA: ${qa.answer}`).join('\n\n');
+  const prompt = promptService.render('generateReport', { topic, qaPairs: qaText });
+
+  const response = await withRetry(() =>
+    OpenAICompatibleLLM.fromEnv().chat({
+      messages: [{ role: 'user', content: prompt }],
+      max_tokens: 3000,
+    })
+  );
+
+  const content = response.content;
+  return content && content.trim().length > 0 ? content : null;
+}
+
+/**
+ * Build, persist and log a report from a model response that arrived.
+ *
+ * Parsing happens once, and the counts in the log come from the parsed result
+ * rather than a second pass over the text — so the log cannot disagree with what
+ * was stored.
+ */
+async function finalizeReport(interviewId: string, content: string): Promise<Report> {
+  const parsed = parseReportContent(content);
+  const report: Report = {
+    interviewId,
+    content,
+    keyFindings: parsed.keyFindings,
+    sentiment: parsed.sentiment,
+    recommendations: parsed.recommendations,
+    generatedAt: new Date(),
+    usedLLM: true,
+  };
+
+  info('LLM report generated successfully', {
+    interviewId,
+    contentLength: content.length,
+    keyFindingsCount: parsed.keyFindings.length,
+    recommendationsCount: parsed.recommendations.length,
+  });
+
+  // A write failure must not discard a report the model already produced. The
+  // report row is also stored in the database by `analyzeInterview`, so losing
+  // the Markdown copy degrades the export but not the analysis — whereas
+  // throwing here would fail the whole turn after the expensive part succeeded.
+  try {
+    await saveReport(report);
+  } catch (e) {
+    error('Report file write failed, keeping the report in memory', {
+      interviewId,
+      error: e instanceof Error ? e.message : String(e),
+    });
+  }
+  return report;
+}
+
+/**
+ * The no-model path.
+ *
+ * `usedLLM: false` is stamped HERE for both causes, deliberately. The empty-body
+ * path used to return the bare fallback, so a model answering with an empty body
+ * produced `usedLLM: undefined` while a model that threw produced `false` — two
+ * spellings of "degraded" for one outcome, and a caller checking `=== false`
+ * missed half the outages.
+ */
+function degradedReport(
+  interviewId: string,
+  topic: string,
+  qaPairs: Array<{ question: string; answer: string }>
+): Report {
+  const fallback = createFallbackReport(interviewId, topic, qaPairs);
+  fallback.usedLLM = false;
+  return fallback;
 }
 
 /** First regex that matches, so a stricter pattern can be tried before a looser one. */
@@ -244,14 +286,47 @@ function createFallbackReport(
   };
 }
 
+/**
+ * Create the directory and write the file, logging and re-throwing on failure.
+ *
+ * Logged here rather than in `saveReport` so the caller-facing function stays a
+ * sequence of statements — Gate 3's ratchet holds a recorded baseline of CCN 2
+ * for it, and a try/catch in the body would raise that. Re-thrown so the caller
+ * still decides whether a lost Markdown copy is fatal (it is not: the report row
+ * is already in the database).
+ */
+function writeReportOrThrow(reportsDir: string, filepath: string, content: string): void {
+  try {
+    fs.mkdirSync(reportsDir, { recursive: true });
+    fs.writeFileSync(filepath, content);
+  } catch (e) {
+    logWriteFailure(filepath, e);
+    throw e;
+  }
+}
+
+/** Report a failed write at `error` level, naming the path the caller lost. */
+function logWriteFailure(filepath: string, e: unknown): void {
+  error('Failed to write report file', {
+    filepath,
+    error: e instanceof Error ? e.message : String(e),
+  });
+}
+
+/**
+ * Write the Markdown copy of a report.
+ *
+ * Throws on failure — the callers catch it and keep the report in memory (see
+ * `finalizeReport`), because a report the model already produced must not be
+ * discarded over an unwritable directory. The throw is kept rather than
+ * swallowed here so the caller can log the real error and decide.
+ */
 async function saveReport(report: Report): Promise<string> {
   const reportsDir = process.env['REPORTS_DIR'] || './reports';
   const filename = `${report.interviewId}_${Date.now()}.md`;
   const filepath = path.join(reportsDir, filename);
 
-  fs.mkdirSync(reportsDir, { recursive: true });
-  fs.writeFileSync(filepath, report.content);
-
+  writeReportOrThrow(reportsDir, filepath, report.content);
   info('Report saved', { filepath });
   return filepath;
 }

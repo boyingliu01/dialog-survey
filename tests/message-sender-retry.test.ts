@@ -24,6 +24,30 @@ vi.mock('../src/integrations/dingtalk/token-manager.js', () => ({
 
 const { DingTalkMessageSender } = await import('../src/integrations/dingtalk/message-sender.js');
 
+/**
+ * A complete `Response` double.
+ *
+ * The previous inline mocks cast `{ json }` to `Response` with `as`, which lied
+ * about two fields the sender now reads: `ok` (absent => falsy, so every mock
+ * looked like an HTTP error) and `text()` (used to quote a non-2xx body). An
+ * incomplete double is how a test passes against code that cannot work — the
+ * cast is what hid it, so the helper builds the whole shape and the cast goes.
+ */
+function jsonResponse(
+  body: unknown,
+  init: { ok?: boolean; status?: number; statusText?: string; text?: string } = {}
+): Response {
+  const ok = init.ok ?? true;
+  const status = init.status ?? (ok ? 200 : 500);
+  return {
+    ok,
+    status,
+    statusText: init.statusText ?? (ok ? 'OK' : 'Internal Server Error'),
+    json: async () => body,
+    text: async () => init.text ?? '',
+  } as unknown as Response;
+}
+
 const ok = (task_id: number | string) => ({
   errcode: 0,
   errmsg: 'ok',
@@ -49,10 +73,8 @@ describe('DingTalkMessageSender', () => {
       // whole-batch failure.
       const fetchMock = vi
         .spyOn(globalThis, 'fetch')
-        .mockResolvedValueOnce({
-          json: async () => ({ errcode: code, errmsg: 'token expired' }),
-        } as Response)
-        .mockResolvedValueOnce({ json: async () => ok(42) } as Response);
+        .mockResolvedValueOnce(jsonResponse({ errcode: code, errmsg: 'token expired' }))
+        .mockResolvedValueOnce(jsonResponse(ok(42)));
 
       const result = await new DingTalkMessageSender().sendTextMessage(['u1'], 'hello');
 
@@ -64,9 +86,9 @@ describe('DingTalkMessageSender', () => {
     });
 
     it('gives up after three expiry responses and reports every user as failed', async () => {
-      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-        json: async () => ({ errcode: 400014, errmsg: 'expired' }),
-      } as Response);
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(jsonResponse({ errcode: 400014, errmsg: 'expired' }));
 
       const result = await new DingTalkMessageSender().sendTextMessage(['u1', 'u2'], 'hello');
 
@@ -76,11 +98,58 @@ describe('DingTalkMessageSender', () => {
     });
   });
 
+  describe('transport failures', () => {
+    // Gate 4 flagged postAsyncSend as `missing-error-handling`: a non-2xx answer
+    // has no `errcode`, so downstream `errcode !== 0` produced an allFailed batch
+    // whose message was `undefined` — a gateway timeout was indistinguishable from
+    // a rejected payload. These pin the translation.
+    it('reports the HTTP status and body when the endpoint answers non-2xx', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        jsonResponse(null, {
+          ok: false,
+          status: 502,
+          statusText: 'Bad Gateway',
+          text: 'upstream boom',
+        })
+      );
+
+      const result = await new DingTalkMessageSender().sendTextMessage(['u1'], 'hello');
+
+      expect(result.successCount).toBe(0);
+      expect(result.failedUserIds).toEqual(['u1']);
+      // `errors` is { userId, error }[] — asserting on the message keeps the
+      // diagnostic itself under test, not just the failure count.
+      const message = result.errors?.map((e) => e.error).join(' ') ?? '';
+      expect(message).toContain('502');
+      expect(message).toContain('upstream boom');
+    });
+
+    it('reports a 2xx whose body is not JSON as a failure, not an escape', async () => {
+      const badJson = {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => '',
+        json: async () => {
+          throw new SyntaxError('Unexpected token <');
+        },
+      } as unknown as Response;
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(badJson);
+
+      const result = await new DingTalkMessageSender().sendTextMessage(['u1'], 'hello');
+
+      // The point: this must NOT throw out of sendTextMessage, or one malformed
+      // response aborts an entire plan send.
+      expect(result.successCount).toBe(0);
+      expect(result.failedUserIds).toEqual(['u1']);
+    });
+  });
+
   describe('failures', () => {
     it('reports a non-zero errcode against every user in the batch', async () => {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-        json: async () => ({ errcode: 88, errmsg: 'rate limited' }),
-      } as Response);
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        jsonResponse({ errcode: 88, errmsg: 'rate limited' })
+      );
 
       const result = await new DingTalkMessageSender().sendTextMessage(['u1', 'u2'], 'hello');
 
@@ -115,7 +184,12 @@ describe('DingTalkMessageSender', () => {
         const body = JSON.parse(String((init as RequestInit).body)) as { userid_list: string };
         const size = body.userid_list.split(',').length;
         batchSizes.push(size);
-        return Promise.resolve({ json: async () => ok(size) } as Response);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => '',
+          json: async () => ok(size),
+        } as Response);
       }) as typeof fetch);
 
       const users = Array.from({ length: 250 }, (_, i) => `u${i}`);

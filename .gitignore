@@ -163,3 +163,4 @@ docs/reports/loadtest-results-*.json
 
 # xp-gate local audit ledger (append-only, per-machine)
 .audit-log.jsonl
+.audit-report.meta.json

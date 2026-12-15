@@ -146,15 +146,7 @@ export class AnalysisService {
       interview.templateId
     );
 
-    // Delete old reports for this interview to ensure only one report exists
-    const deleted = await this._prisma.analysisReport.deleteMany({
-      where: { interviewId },
-    });
-    info('Deleted old analysis reports', { interviewId, count: deleted.count });
-
-    await this._prisma.analysisReport.create({
-      data: reportRowData(interviewId, report, dimResult),
-    });
+    await this.replaceStoredReport(interviewId, report, dimResult);
 
     info('Analysis completed successfully', {
       interviewId,
@@ -164,6 +156,27 @@ export class AnalysisService {
     });
 
     return { interviewId, report, metrics };
+  }
+
+  /**
+   * Replace whatever report this interview had stored.
+   *
+   * Delete-then-create, not upsert: an interview must end up with exactly ONE
+   * report, and an upsert keyed on a partial unique index silently keeps a
+   * stale row when the constraint does not cover the new combination. The two
+   * writes are separate statements on purpose — see `analysisReport`'s schema
+   * for why there is no cascade that would make the delete redundant.
+   */
+  private async replaceStoredReport(
+    interviewId: string,
+    report: Report,
+    dimResult: ReportWithDimensions
+  ): Promise<void> {
+    const deleted = await this._prisma.analysisReport.deleteMany({ where: { interviewId } });
+    info('Deleted old analysis reports', { interviewId, count: deleted.count });
+    await this._prisma.analysisReport.create({
+      data: reportRowData(interviewId, report, dimResult),
+    });
   }
 
   /**

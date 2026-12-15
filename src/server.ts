@@ -1,3 +1,7 @@
+// @no-test-required: the app FACTORY is exercised through buildApp by
+// tests/static-assets.test.ts (real HTTP requests against a real Fastify
+// instance) and by every e2e suite through tests/e2e/helpers/e2e-server.ts.
+// A src/server.test.ts would restate what those already prove.
 import { createRequire } from 'node:module';
 import { basename, dirname, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -610,50 +614,79 @@ function scheduleTimeoutSweep(
   return task;
 }
 
+function registerScheduledJobs(
+  applicationPrisma: PrismaClient,
+  activeAuditCleanups: Set<Promise<unknown>>
+): Array<ReturnType<typeof cron.schedule>> {
+  const auditCleanup = new AuditCleanupService(applicationPrisma);
+  const timeoutService = new InterviewTimeoutService({
+    repo: new InterviewStateRepository(applicationPrisma),
+    send: (userId, content) => sendTimeoutNudge(userId, content),
+    totalQuestions: (templateId) => totalQuestionsOf(applicationPrisma, templateId),
+  });
+  return [
+    scheduleAuditCleanup(auditCleanup, activeAuditCleanups),
+    scheduleTimeoutSweep(timeoutService, activeAuditCleanups),
+  ];
+}
+
+/**
+ * The resources `buildApp` creates and must hand to the shutdown path.
+ *
+ * One mutable object rather than five locals: the cleanup factory is built
+ * BEFORE the application exists, so its closers have to read the current values
+ * at shutdown rather than capture the `undefined`s present at construction. That
+ * subtlety was implicit in the closure over five separate `let`s; naming the box
+ * makes it explicit.
+ */
+function createOwnedResources() {
+  return {
+    prisma: undefined as PrismaClient | undefined,
+    activeAuditCleanups: new Set<Promise<unknown>>(),
+    activeMessageHandlers: new Set<Promise<unknown>>(),
+    cronTasks: [] as Array<ReturnType<typeof cron.schedule>>,
+    stream: undefined as DingTalkStreamClient | undefined,
+  };
+}
+
+type OwnedResources = ReturnType<typeof createOwnedResources>;
+
+/** Adapt the owned-resource box to the shape `createApplicationCleanup` takes. */
+function createCleanupFor(owned: OwnedResources) {
+  return createApplicationCleanup({
+    activeTasks: owned.activeAuditCleanups,
+    disconnect: async () => {
+      if (owned.prisma) await owned.prisma.$disconnect();
+    },
+    getScheduledTasks: () => owned.cronTasks,
+    getStream: () => owned.stream,
+    messageTasks: owned.activeMessageHandlers,
+  });
+}
+
 export async function buildApp(options: BuildAppOptions = {}) {
   const fastify = (options.fastifyFactory ?? createFastify)({
     logger: createLoggerConfig(NODE_ENV === 'production'),
   });
-  let prisma: PrismaClient | undefined;
-  const activeAuditCleanups = new Set<Promise<unknown>>();
-  const activeMessageHandlers = new Set<Promise<unknown>>();
-  const cronTasks: Array<ReturnType<typeof cron.schedule>> = [];
-  let applicationStream: DingTalkStreamClient | undefined;
-  const cleanup = createApplicationCleanup({
-    activeTasks: activeAuditCleanups,
-    disconnect: async () => {
-      if (prisma) await prisma.$disconnect();
-    },
-    getScheduledTasks: () => cronTasks,
-    getStream: () => applicationStream,
-    messageTasks: activeMessageHandlers,
-  });
-  fastify.addHook('onClose', cleanup);
+  // Mutable box handed to the cleanup factory: it is created before the app is
+  // fully wired, and the factory closes over the box rather than over five
+  // separate locals that could drift out of sync.
+  const owned = createOwnedResources();
+  fastify.addHook('onClose', createCleanupFor(owned));
 
   try {
     registerBodyParsers(fastify);
     await registerViewPlugins(fastify);
 
     const applicationPrisma = (options.prismaFactory ?? createPrismaClient)();
-    prisma = applicationPrisma;
+    owned.prisma = applicationPrisma;
     const deps = buildRouteDeps(applicationPrisma);
 
     await registerSecurityPlugins(fastify, applicationPrisma);
     await registerObservability(fastify);
     await registerAdminAndRateLimit(fastify);
 
-    const auditCleanup = new AuditCleanupService(applicationPrisma);
-    cronTasks.push(scheduleAuditCleanup(auditCleanup, activeAuditCleanups));
-    cronTasks.push(
-      scheduleTimeoutSweep(
-        new InterviewTimeoutService({
-          repo: new InterviewStateRepository(applicationPrisma),
-          send: (userId, content) => sendTimeoutNudge(userId, content),
-          totalQuestions: (templateId) => totalQuestionsOf(applicationPrisma, templateId),
-        }),
-        activeAuditCleanups
-      )
-    );
+    owned.cronTasks.push(...registerScheduledJobs(applicationPrisma, owned.activeAuditCleanups));
 
     await registerApiRoutes(fastify, deps, createVerifyApiKey(applicationPrisma));
 
@@ -661,9 +694,9 @@ export async function buildApp(options: BuildAppOptions = {}) {
       fastify,
       prisma: applicationPrisma,
       lifecycle: {
-        activeMessageHandlers,
+        activeMessageHandlers: owned.activeMessageHandlers,
         ownStream: (stream: DingTalkStreamClient) => {
-          applicationStream = stream;
+          owned.stream = stream;
         },
       },
     };

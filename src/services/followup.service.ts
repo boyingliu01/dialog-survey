@@ -497,31 +497,56 @@ export async function generateSmartResponse(
     totalQuestions
   );
 
+  // Two arms, one shared interpreter: a plan-specific template and the built-in
+  // one differ only in the prompt, the pre-parsed fallback and the log wording.
+  // Written as a delegation rather than nested if/try so each arm's degradation
+  // policy is readable on its own.
   if (customPrompt) {
-    try {
-      return await chatAndInterpret(
-        llm,
-        renderCustomPrompt(customPrompt, vars),
-        // The custom template asked for this model's own words, so an
-        // unparseable answer is still an answer -- pass it through.
-        (raw) => raw,
-        state,
-        nextQuestion,
-        () => warn('Failed to parse custom prompt result as JSON, using raw text')
-      );
-    } catch {
-      warn('Custom prompt LLM call failed');
-      return nextResult(FALLBACK_RESPONSE);
-    }
+    return await withCustomPrompt(llm, customPrompt, vars, state, nextQuestion);
   }
+  return await withDefaultPrompt(llm, vars, state, nextQuestion);
+}
 
-  // Default system prompt
-  const prompt = promptService.render('generateSmartResponse', { ...vars });
-
+/**
+ * The plan-supplied template's arm.
+ *
+ * `(raw) => raw` is deliberate: a custom template asked for THIS model's own
+ * words, so an unparseable answer is still an answer — degrading it to
+ * `FALLBACK_RESPONSE` would throw away a perfectly good reply.
+ */
+async function withCustomPrompt(
+  llm: OpenAICompatibleLLM,
+  customPrompt: string,
+  vars: PromptVars,
+  state: InterviewState,
+  nextQuestion: string | undefined
+): Promise<SmartResponseResult> {
   try {
     return await chatAndInterpret(
       llm,
-      prompt,
+      renderCustomPrompt(customPrompt, vars),
+      (raw) => raw,
+      state,
+      nextQuestion,
+      () => warn('Failed to parse custom prompt result as JSON, using raw text')
+    );
+  } catch {
+    warn('Custom prompt LLM call failed');
+    return nextResult(FALLBACK_RESPONSE);
+  }
+}
+
+/** The built-in prompt's arm: any failure yields the canned fallback. */
+async function withDefaultPrompt(
+  llm: OpenAICompatibleLLM,
+  vars: PromptVars,
+  state: InterviewState,
+  nextQuestion: string | undefined
+): Promise<SmartResponseResult> {
+  try {
+    return await chatAndInterpret(
+      llm,
+      promptService.render('generateSmartResponse', { ...vars }),
       () => FALLBACK_RESPONSE,
       state,
       nextQuestion,
