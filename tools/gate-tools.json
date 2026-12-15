@@ -10,7 +10,7 @@
     "why": "Gate 10 scanner. Findings are not persisted as a ratchet, so a bump is low risk, but a silent version change makes a gate verdict unreproducible."
   },
   "detect-secrets": {
-    "pinned": "1.5.52",
-    "why": "Gate 8 writes .secrets.baseline as line-addressed JSON. A bump that changes detection can invalidate every recorded line number, which is what Gate 8's 'please git add .secrets.baseline' message actually means."
+    "pinned": "1.5.0",
+    "why": "Gate 8 writes .secrets.baseline as line-addressed JSON. A bump that changes detection can invalidate every recorded line number, which is what Gate 8's 'please git add .secrets.baseline' message actually means. MEASURED 2026-12-15: the previous pin 1.5.52 does not exist on PyPI — `pip download detect-secrets==1.5.52` lists every available version and the highest is 1.5.0. That pin could never be installed, so anything asserting it (including a CI step that installs the pins) would fail. 1.5.0 is the newest published release."
   }
 }
