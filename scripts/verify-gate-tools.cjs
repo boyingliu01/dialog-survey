@@ -109,7 +109,12 @@ function sameInstallation(name) {
   );
   const dir = (scripts.stdout ?? '').trim();
   if (!dir) return false;
-  return binary.startsWith(dir.replace(/\/?$/, '/'));
+  // Compare the DIRECTORY, exactly. A prefix test on `dir + '/'` would accept
+  // `/usr/local/bin2/detect-secrets-hook` as living in `/usr/local/bin`, which is
+  // the same class of mistake as a `startsWith` host check passing
+  // `evil-github.com` (found earlier in this PR's font hint).
+  const binaryDir = binary.slice(0, binary.lastIndexOf('/')) || '/';
+  return binaryDir === dir.replace(/\/$/, '');
 }
 
 /** Both output streams joined: some tools print versions to stderr. */
