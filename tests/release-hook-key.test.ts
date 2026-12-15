@@ -148,6 +148,12 @@ function releaseWithHookKey(key: string): { hookRan: boolean; version: string } 
   };
 }
 
+// MUTUALLY EXCLUSIVE PAIR: this block runs when the capability is present, and
+// the `- environment` block below runs when it is absent. Exactly one of the two
+// executes in any run, so a "skipped" count from this file is never a gap — it is
+// the other half of a decision that was made and asserted. (Surfaced by a
+// walkthrough finding: "4 skipped, unexplained" is the hole where failures hide,
+// and a mutual pair is only innocent if the file says so.)
 describe.skipIf(!available)(
   'bare after:bump hook key - behavioural negative control (REQ-153-3)',
   () => {
@@ -182,6 +188,7 @@ describe.skipIf(!available)(
   }
 );
 
+// The other half of the pair above; see the comment there.
 describe.skipIf(available)('bare after:bump hook key - environment', () => {
   it('reports why the behavioural control could not run', () => {
     // Surfaces as a skip with a concrete reason instead of a false pass; the

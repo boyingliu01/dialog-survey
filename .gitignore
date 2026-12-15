@@ -11,7 +11,13 @@ downloads/
 eggs/
 .eggs/
 lib/
-# scripts/lib holds importable ESM helpers (`lib/` above is the Python pattern)
+# scripts/lib holds importable ESM helpers. The `lib/` rule above is the Python
+# packaging pattern and matched this directory too, which silently kept
+# scripts/lib/font-slug.mjs out of the repository while it sat on disk and every
+# local test passed. Verified: `git check-ignore -v scripts/lib/*.mjs` reports
+# nothing. A negation cannot re-include a path whose PARENT directory is excluded
+# — that is why this works for `lib/` (a name pattern, not a directory
+# exclusion) and would NOT work if the rule were written `/lib/**`.
 !scripts/lib/
 lib64/
 parts/

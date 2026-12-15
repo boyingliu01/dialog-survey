@@ -79,6 +79,9 @@ function detectCapability(): { ok: boolean; reason: string } {
 
 const capability = detectCapability();
 
+// MUTUALLY EXCLUSIVE PAIR: runs when the release toolchain is available; the
+// `- environment` block below runs when it is not. Exactly one executes per run,
+// so these skips are a recorded decision, not an unexercised gap.
 describe.skipIf(!capability.ok)('release chain integration (REQ-153-4 / AC-153-4-01)', () => {
   let workDir = '';
   let cloneDir = '';
@@ -301,6 +304,7 @@ describe.skipIf(!capability.ok)('release chain integration (REQ-153-4 / AC-153-4
   });
 });
 
+// The other half of the pair above; see the comment there.
 describe.skipIf(capability.ok)('release chain integration - environment', () => {
   it('reports why the integration probe could not run', () => {
     // Surfaces as a skip with a concrete reason, never a false pass.
