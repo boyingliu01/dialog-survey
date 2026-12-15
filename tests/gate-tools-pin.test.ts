@@ -49,8 +49,31 @@ function runVerifier(configPath?: string): { code: number; stdout: string; stder
  * asserted on every machine that has them, and "a missing tool fails" is
  * covered separately by the stub-PATH test below.
  */
+/**
+ * Whether the pinned toolchain is present.
+ *
+ * In CI an absent toolchain is a FAILURE, not a skip (TC-02): if the runner never
+ * installs lizard / semgrep / detect-secrets, these two cases skip forever and the
+ * pin is enforced nowhere — a green badge over an unrun check, which is the exact
+ * failure this file exists to catch. Locally the absence is ordinary (most
+ * checkouts do not have the gate toolchain installed) and skipping is right.
+ *
+ * GitHub Actions sets `CI=true`; see tests/helpers/browser-available.ts for the
+ * same reasoning applied to browsers.
+ */
 function toolchainInstalled(): boolean {
-  return runVerifier().code === 0;
+  const installed = runVerifier().code === 0;
+  if (!installed && process.env['CI']) {
+    throw new Error(
+      [
+        'The pinned gate toolchain is not installed, and this is CI.',
+        'The two verification cases below would skip, leaving the pin enforced nowhere.',
+        'Install it (see tools/gate-tools.json + scripts/verify-gate-tools.cjs), or',
+        'remove this suite from the job explicitly — do not let it report green.',
+      ].join('\n')
+    );
+  }
+  return installed;
 }
 
 describe('tools/gate-tools.json', () => {
