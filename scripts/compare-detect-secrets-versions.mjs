@@ -42,6 +42,14 @@ if (paths.length === 0) {
   process.exit(2);
 }
 
+/** path+hash -> line number, filled by `scan`, used to ask about coverage per LOCATION. */
+const linesByKey = new Map();
+
+/** The line a (path, hash) findings sits on, or undefined if unknown. */
+function lineOf(path, hash) {
+  return linesByKey.get(`${path}\0${hash}`);
+}
+
 /** @returns {Set<string>} `path\0type\0hash` per finding. */
 function scan(bin) {
   const out = execFileSync(bin, ['scan', ...paths], {
@@ -52,7 +60,12 @@ function scan(bin) {
   const findings = new Set();
   for (const [path, list] of Object.entries(parsed.results ?? {})) {
     for (const finding of list) {
-      findings.add(`${path}\0${finding.type}\0${String(finding.hashed_secret).slice(0, 20)}`);
+      const hash = String(finding.hashed_secret).slice(0, 20);
+      findings.add(`${path}\0${finding.type}\0${hash}`);
+      // Deployed wins: the question is which of ITS locations lost coverage.
+      if (bin === deployedBin || !linesByKey.has(`${path}\0${hash}`)) {
+        linesByKey.set(`${path}\0${hash}`, finding.line_number);
+      }
     }
   }
   return findings;
@@ -98,11 +111,44 @@ if (onlyDeployed.length > 0) {
   for (const [dir, count] of [...byDir].sort((a, b) => b[1] - a[1])) {
     process.stdout.write(`  ${String(count).padStart(4)}  ${dir}\n`);
   }
+  // Coverage, not concentration. A clustered loss is EQUALLY consistent with
+  // duplicate annotation and with one plugin regressing, and this repo already had
+  // one misclassification from reading the clustering (docs/operations.md:91, called
+  // a test fixture because 26 of 27 fit). So ask the decisive question per finding:
+  // does the candidate still report something at the same path AND line?
+  //
+  // Measured answer for detect-secrets 1.5.55 -> 1.5.0: 0 of 27 lost locations are
+  // still covered. So "1.5.55 just double-annotates" — which I asserted in two
+  // earlier rounds — is FALSE. The losses are single-plugin findings on lines the
+  // candidate no longer flags at all. What they are is test fixtures with obviously
+  // fake values ('gh-token-1234', 'test-token-123'), which 1.5.0's keyword rule does
+  // not match; that is a narrower rule, not a duplicate. The distinction matters
+  // because the earlier claim made a narrower rule sound free.
+  const candidateAt = new Set([...candidate].map((key) => key.split('\0').slice(0, 2).join('\0')));
+  const uncovered = [];
+  for (const key of onlyDeployed) {
+    const [path, , hash] = key.split('\0');
+    const line = lineOf(path, hash);
+    if (!candidateAt.has(`${path}\0${line ?? ''}`)) uncovered.push({ path, line });
+  }
+  const byLocation = new Map();
+  for (const key of onlyDeployed) {
+    const [path, , hash] = key.split('\0');
+    byLocation.set(`${path}\0${lineOf(path, hash)}`, true);
+  }
+  let stillCovered = 0;
+  for (const location of byLocation.keys()) {
+    if (candidateAt.has(location)) stillCovered += 1;
+  }
   process.stdout.write(
-    '\nRead the grouping before concluding anything: a loss concentrated in one\n' +
-      'plugin over test fixtures is duplicate annotation; a loss spread across\n' +
-      'credential-shaped plugins is a capability regression.\n'
+    `\n${stillCovered}/${byLocation.size} lost LOCATIONS still carry a finding under another plugin\n`
   );
+  if (uncovered.length > 0) {
+    process.stdout.write(`\n${uncovered.length} location(s) lost entirely — inspect each:\n`);
+    for (const { path, line } of uncovered.slice(0, 20)) {
+      process.stdout.write(`  ${path}:${line ?? '?'}\n`);
+    }
+  }
 }
 
 if (onlyCandidate.length > 0) {
