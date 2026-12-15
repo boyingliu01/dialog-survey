@@ -76,8 +76,13 @@ function toolchainInstalled(): boolean {
   //                on their own laptop.
   // So each variable is normalised: present, non-empty, and not an explicit
   // negation.
+  //
+  // `CI=''` is treated as SET, not as absent (review AR-03): a runner that exports
+  // an empty value is a runner, and reading its emptiness as "not CI" is a silent
+  // skip inside the fail-closed guard that exists to prevent silent skips. Only an
+  // explicit opt-out ('0' / 'false') counts as a no; an empty string does not.
   const on = (v: string | undefined): boolean =>
-    v !== undefined && v !== '' && v !== '0' && v.toLowerCase() !== 'false';
+    v !== undefined && v !== '0' && v.toLowerCase() !== 'false';
   const inCi =
     on(process.env['CI']) ||
     on(process.env['GITHUB_ACTIONS']) ||
