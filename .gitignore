@@ -21,6 +21,13 @@ lib/
 # it excludes no ancestor of `scripts/lib/`, so the negation applies. What WOULD
 # break it is a rule excluding an ancestor — with `scripts/` in .gitignore,
 # `git check-ignore` still reports scripts/lib/x.mjs as ignored despite this line.
+#
+# To CHECK this rule use `git check-ignore --no-index`, or an untracked probe file:
+# plain `check-ignore` consults the index, so a TRACKED file returns empty whether
+# or not the negation matches. It cannot tell "not ignored" from "ignored but
+# already tracked" — and the second is exactly the state this rule must not
+# return to, since a broken negation makes `git add .` silently skip new files
+# here while every local test still passes.
 !scripts/lib/
 lib64/
 parts/
