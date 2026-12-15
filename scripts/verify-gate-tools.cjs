@@ -97,15 +97,17 @@ function comparablePipVersion(name) {
  * the earlier PATH entry belonged to a different Python.
  */
 function sameInstallation(name) {
-  const which = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' });
+  // `name` goes in as a POSITIONAL argument, never interpolated into the shell
+  // string (review AR-01/TC-01). It is a constant from PROBES today, but a helper
+  // that builds a shell command out of its argument is an injection surface the
+  // moment someone passes something less constant — and the fix costs one word.
+  const which = spawnSync('sh', ['-c', 'command -v "$1"', 'sh', name], { encoding: 'utf8' });
   const binary = (which.stdout ?? '').trim();
   if (!binary) return false;
   const scripts = spawnSync(
     'python3',
     ['-c', 'import sysconfig; print(sysconfig.get_path("scripts"))'],
-    {
-      encoding: 'utf8',
-    }
+    { encoding: 'utf8' }
   );
   const dir = (scripts.stdout ?? '').trim();
   if (!dir) return false;
@@ -113,7 +115,13 @@ function sameInstallation(name) {
   // `/usr/local/bin2/detect-secrets-hook` as living in `/usr/local/bin`, which is
   // the same class of mistake as a `startsWith` host check passing
   // `evil-github.com` (found earlier in this PR's font hint).
-  const binaryDir = binary.slice(0, binary.lastIndexOf('/')) || '/';
+  //
+  // `lastIndexOf` returns -1 for a bare command name (`command -v` can print
+  // `lizard` on some shells), and `slice(0, -1)` then silently drops the last
+  // letter — `'lizard'` -> `'lizar'`, which matches no directory and reads as
+  // "different installation" for the wrong reason (review AR-02).
+  const cut = binary.lastIndexOf('/');
+  const binaryDir = cut < 0 ? '.' : binary.slice(0, cut) || '/';
   return binaryDir === dir.replace(/\/$/, '');
 }
 
