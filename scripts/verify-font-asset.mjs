@@ -124,8 +124,14 @@ function repoSlugOf() {
   try {
     const parsed = new URL(url);
     return slug(parsed.hostname, parsed.pathname) ?? UPSTREAM_SLUG;
-  } catch {
-    return UPSTREAM_SLUG;
+  } catch (err) {
+    // An unparseable remote is not an error the operator can act on — the hint
+    // still works, pointing at upstream. Narrowed to `TypeError` (what `new URL`
+    // throws on bad input) so a genuine bug inside `slug` is not swallowed with
+    // it: that one would silently degrade every URL to upstream and look like
+    // "the remote is odd" forever.
+    if (err instanceof TypeError) return UPSTREAM_SLUG;
+    throw err;
   }
 }
 
