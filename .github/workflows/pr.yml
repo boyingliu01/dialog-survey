@@ -97,6 +97,19 @@ jobs:
       - name: Install Playwright for PDF export tests
         run: npx playwright install --with-deps chromium
 
+      # `tests/gate-tools-pin.test.ts` compares the pins in tools/gate-tools.json
+      # against what is actually on PATH. Without these three the two cases skip —
+      # and a skip in CI means the pin is enforced nowhere while the badge stays
+      # green, so the suite now THROWS instead. Installing them here is the other
+      # half of that decision: the guard is fail-closed, so CI must satisfy it.
+      # Versions come from the pin file, not from `latest`, or the test would be
+      # comparing against something no one chose.
+      - name: Install pinned gate toolchain
+        run: |
+          pip install --quiet "$(python3 -c "import json;d=json.load(open('tools/gate-tools.json'));print(f\"lizard=={d['lizard']['pinned']}\")")"
+          pip install --quiet "$(python3 -c "import json;d=json.load(open('tools/gate-tools.json'));print(f\"semgrep=={d['semgrep']['pinned']}\")")"
+          pip install --quiet "$(python3 -c "import json;d=json.load(open('tools/gate-tools.json'));print(f\"detect-secrets=={d['detect-secrets']['pinned']}\")")"
+
       - name: Run unit tests
         run: npx vitest run --exclude '**/*.integration.test.ts' --exclude 'tests/e2e/**'
         env:
