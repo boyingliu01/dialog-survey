@@ -63,7 +63,19 @@ function runVerifier(configPath?: string): { code: number; stdout: string; stder
  */
 function toolchainInstalled(): boolean {
   const installed = runVerifier().code === 0;
-  if (!installed && process.env['CI']) {
+  // Not just CI: GitHub Actions always sets it, but a self-hosted or alternative
+  // runner may set only its own vendor variable — and then the absence would read
+  // as a laptop and skip, which is the hole this guard exists to close. Guessing
+  // from "there is no .git" was rejected: this script also runs inside tarball
+  // checkouts, where that absence means nothing.
+  const inCi = Boolean(
+    process.env['CI'] ??
+      process.env['GITHUB_ACTIONS'] ??
+      process.env['GITLAB_CI'] ??
+      process.env['BUILDKITE'] ??
+      process.env['JENKINS_URL']
+  );
+  if (!installed && inCi) {
     throw new Error(
       [
         'The pinned gate toolchain is not installed, and this is CI.',
