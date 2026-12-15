@@ -57,9 +57,13 @@ function extractVersion(text) {
  * system-package install), in which case the self-report is all there is.
  */
 function pipVersionOf(name) {
-  const run = spawnSync('python3', ['-c', `import importlib.metadata as m; print(m.version(${JSON.stringify(name)}))`], {
-    encoding: 'utf8',
-  });
+  const run = spawnSync(
+    'python3',
+    ['-c', `import importlib.metadata as m; print(m.version(${JSON.stringify(name)}))`],
+    {
+      encoding: 'utf8',
+    }
+  );
   if (run.error || run.status !== 0) return undefined;
   const version = (run.stdout ?? '').trim();
   return /^\d/.test(version) ? version : undefined;
@@ -118,10 +122,7 @@ const UNUSABLE_STATUSES = {
  */
 function selfReportDisagreement(actual) {
   if (!actual.pipVersion || actual.pipVersion === actual.version) return undefined;
-  return (
-    `reports ${actual.version} but pip has ${actual.pipVersion} installed — ` +
-    'the self-reported version is not what pip resolved, so a pin cannot be checked against it'
-  );
+  return `reports ${actual.version} but pip has ${actual.pipVersion} installed — the self-reported version is not what pip resolved, so a pin cannot be checked against it`;
 }
 
 /** Judge one probe result against its config entry. */
@@ -132,7 +133,9 @@ function judge(expected, actual) {
   // `?.(...)` and `??` spellings of the same thing each cost one and pushed it
   // past Gate 3's ratchet.
   const blockers = [unusableReason(actual), selfReportDisagreement(actual)];
-  const blocked = blockers.find(Boolean);
+  // `find(Boolean)` would skip a legitimately falsy reason; only undefined/null mean
+  // "no reason", so say that explicitly rather than relying on truthiness.
+  const blocked = blockers.find((reason) => reason !== undefined && reason !== null);
   if (blocked) return { ok: false, reason: blocked };
   if (actual.version === expected.pinned) return { ok: true };
   return { ok: false, reason: driftReason(expected, actual.version) };

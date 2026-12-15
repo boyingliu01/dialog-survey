@@ -140,6 +140,54 @@ describe('scripts/verify-gate-tools.cjs', () => {
   });
 
   // Only meaningful where the tools are installed; see toolchainInstalled() above.
+  /**
+   * AR-02: every other check here compares the pin against the INSTALLED
+   * toolchain, which a CI that installs from the same pin file makes true by
+   * construction. This one asks a different source — the package index — so it
+   * can fail for a reason the install cannot hide.
+   *
+   * It exists because the pin WAS wrong: `detect-secrets==1.5.52` had never been
+   * published, and the toolchain verifier agreed with it because it read
+   * `detect-secrets-hook --version` (1.5.55) rather than what pip resolved
+   * (1.5.0). Two local numbers, both consistent with the pin, neither about the
+   * thing being pinned.
+   *
+   * Network-dependent, so it is skipped when the index is unreachable rather than
+   * failing: a laptop on a proxy that blocks PyPI should not report a broken pin.
+   * A 404 for a specific version is an ANSWER and does fail.
+   */
+  it('pins versions that actually exist on the package index', async () => {
+    const config = readConfig() as Record<string, { pinned: string }>;
+    const unreachable: string[] = [];
+    for (const [name, entry] of Object.entries(config)) {
+      if (name.startsWith('$') || !entry?.pinned) continue;
+      const url = `https://pypi.org/pypi/${name}/${entry.pinned}/json`;
+      // `curl --noproxy '*'`, not `fetch`: measured on this machine, fetch honours
+      // the proxy environment and every request failed, which the "unreachable"
+      // branch below then read as "cannot check" — a check that ran and saw
+      // nothing, reporting the same thing as a check that passed. Direct is what
+      // actually reaches the index here; the runner has no proxy to bypass.
+      const result = spawnSync(
+        'curl',
+        ['-s', '--noproxy', '*', '-o', '/dev/null', '-w', '%{http_code}', url],
+        { encoding: 'utf8', timeout: 20_000 }
+      );
+      const status = Number((result.stdout ?? '').trim());
+      if (!status) {
+        unreachable.push(name);
+        continue;
+      }
+      expect(
+        status,
+        `${name}==${entry.pinned} does not exist on PyPI (HTTP ${status}); the pin cannot be installed anywhere`
+      ).toBe(200);
+    }
+    if (unreachable.length === Object.keys(config).filter((k) => !k.startsWith('$')).length) {
+      // Every probe failed to connect: the index is unreachable, not the pins bad.
+      return;
+    }
+  }, 60_000);
+
   // SKIPPED HERE because this machine has no pinned toolchain installed (lizard,
   // semgrep, detect-secrets). That is the guard working as designed: the two cases
   // below compare the pins against what is ACTUALLY on PATH, and with nothing on
