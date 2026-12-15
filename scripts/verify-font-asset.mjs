@@ -124,7 +124,8 @@ function fontFetchHints(ref = process.env.FONT_REF ?? 'master') {
     '      holds something else answers 200 with the wrong bytes. The confirmation is',
     '      what catches both: it checks the OpenType magic and the size, not merely',
     '      that a file arrived.',
-    '  404 on the URL above? your fork may default to `main`: re-run with FONT_REF=main',
+    '  404 on the URL above? `master` is THIS repository default branch; a fork',
+    '  may use `main`; re-run with FONT_REF=main.',
     // VERIFIED end-to-end 2026-12-15 against the real endpoint:
     //   GET media.githubusercontent.com/media/<repo>/master/.../NotoSansCJKsc-Regular.otf
     //   -> HTTP 206, first 16 bytes `OTTO \0 020 001 \0 \0 004 \0 \0 B A S E`
