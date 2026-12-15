@@ -60,7 +60,7 @@ const target = process.argv[2] ?? 'assets/fonts/NotoSansCJKsc-Regular.otf';
  * 16,437,340 bytes, sha256 51792f609c7fd918ef5013ec46c64f8e7dc955015c5d492fd73945ba936188b3 —
  * which is exactly the `oid` recorded in the pointer, so the download is verifiable.
  */
-function fontFetchHints(ref = 'main') {
+function fontFetchHints(ref = process.env.FONT_REF ?? 'v1.19.3') {
   const url = `https://media.githubusercontent.com/media/boyingliu01/dialog-survey/${ref}/assets/fonts/NotoSansCJKsc-Regular.otf`;
   // An ARRAY of lines joined at the end: Biome forbids string concatenation
   // (useTemplate), and one template literal holding ten lines would be the only
@@ -71,7 +71,13 @@ function fontFetchHints(ref = 'main') {
     '  (b) NO git (source tarball / codeload / air-gapped copy):',
     `      curl -fL -o ${target} \\`,
     `        ${url}`,
+    // The ref is a real value, not a placeholder: this default is a tag that
+    // exists. `FONT_REF` overrides it when the reader is on a different release,
+    // and the hint says so — an operator mid-deploy needs a line they can paste,
+    // not one they must assemble from three variables.
+    '      (FONT_REF=<your tag or branch> overrides the ref above)',
     '      then confirm: node scripts/verify-font-asset.mjs',
+    '      private forks: media.githubusercontent.com needs a token for them.',
     '  (c) CI: set `lfs: true` on actions/checkout.',
     'Skipping this does NOT fail loudly downstream — the image builds and runs, and',
     'every exported PDF silently renders Chinese as blank boxes (issue #217).',
