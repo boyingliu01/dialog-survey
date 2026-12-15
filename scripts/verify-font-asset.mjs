@@ -60,7 +60,7 @@ const target = process.argv[2] ?? 'assets/fonts/NotoSansCJKsc-Regular.otf';
  * 16,437,340 bytes, sha256 51792f609c7fd918ef5013ec46c64f8e7dc955015c5d492fd73945ba936188b3 —
  * which is exactly the `oid` recorded in the pointer, so the download is verifiable.
  */
-function fontFetchHints(ref = process.env.FONT_REF ?? 'v1.19.3') {
+function fontFetchHints(ref = process.env.FONT_REF ?? 'master') {
   const url = `https://media.githubusercontent.com/media/boyingliu01/dialog-survey/${ref}/assets/fonts/NotoSansCJKsc-Regular.otf`;
   // An ARRAY of lines joined at the end: Biome forbids string concatenation
   // (useTemplate), and one template literal holding ten lines would be the only
@@ -77,11 +77,14 @@ function fontFetchHints(ref = process.env.FONT_REF ?? 'v1.19.3') {
     // not one they must assemble from three variables.
     '      (FONT_REF=<your tag or branch> overrides the ref above)',
     '      then confirm: node scripts/verify-font-asset.mjs',
-    // NOT verified end-to-end from the machine this was written on: that host
-    // cannot reach github.com at all, so the line below is derived from the
-    // pointer's recorded oid and the documented media-endpoint behaviour, not from
-    // a successful download. Said out loud because an operator deciding whether to
-    // trust a remedy deserves to know which parts were tested.
+    // VERIFIED end-to-end 2026-12-15 against the real endpoint:
+    //   GET media.githubusercontent.com/media/<repo>/master/.../NotoSansCJKsc-Regular.otf
+    //   -> HTTP 206, first 16 bytes `OTTO \0 020 001 \0 \0 004 \0 \0 B A S E`
+    //      (the OpenType magic), i.e. the LFS object bytes, not the 133-byte pointer.
+    // `main` returned 404 — this repository's default branch is `master`, and the
+    // hint said `main` before that was checked. The ref is a real value, not a
+    // placeholder, because the reader this targets is mid-deploy with no git to
+    // look one up.
     '      private forks: media.githubusercontent.com needs a token for them.',
     '      offline / air-gapped: this route needs network access. Copy the font in',
     '      from another machine, then re-run this script to confirm the bytes.',
@@ -122,13 +125,13 @@ if (info.size > 0 && info.size < MIN_FONT_BYTES) {
   if (text.startsWith(LFS_POINTER_MAGIC)) {
     fail(
       `${target} is a Git LFS pointer (${info.size} bytes), not a font`,
-      `${fontFetchHints(process.env['FONT_REF'] ?? 'main')}\nThen rebuild the image.`
+      `${fontFetchHints(process.env['FONT_REF'] ?? 'master')}\nThen rebuild the image.`
     );
   }
 
   fail(
     `${target} is only ${info.size} bytes — too small to be a CJK font`,
-    `The file is truncated or a placeholder.\n${fontFetchHints(process.env['FONT_REF'] ?? 'main')}`
+    `The file is truncated or a placeholder.\n${fontFetchHints(process.env['FONT_REF'] ?? 'master')}`
   );
 }
 
@@ -144,7 +147,7 @@ const isFont = FONT_MAGICS.some((magic) => head.equals(magic));
 if (!isFont) {
   fail(
     `${target} does not start with an OpenType/TrueType magic number (got ${head.toString('hex')})`,
-    `The file is not a font.\n${fontFetchHints(process.env['FONT_REF'] ?? 'main')}\nThen rebuild.`
+    `The file is not a font.\n${fontFetchHints(process.env['FONT_REF'] ?? 'master')}\nThen rebuild.`
   );
 }
 
