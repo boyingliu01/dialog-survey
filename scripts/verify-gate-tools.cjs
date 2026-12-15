@@ -122,7 +122,11 @@ const UNUSABLE_STATUSES = {
  */
 function selfReportDisagreement(actual) {
   if (!actual.pipVersion || actual.pipVersion === actual.version) return undefined;
-  return `reports ${actual.version} but pip has ${actual.pipVersion} installed — the self-reported version is not what pip resolved, so a pin cannot be checked against it`;
+  // "cannot be checked" alone sounds like a shrug, and two reviewers read it as
+  // one — as though the pin were being skipped rather than failed. The verdict was
+  // always ok:false, but the sentence has to say the same thing the exit code
+  // does: a pin that cannot be verified is NOT a pin that is fine.
+  return `reports ${actual.version} but pip has ${actual.pipVersion} installed — the self-reported version is not what pip resolved, so this pin cannot be checked, and an uncheckable pin is a FAILED pin`;
 }
 
 /** Judge one probe result against its config entry. */
