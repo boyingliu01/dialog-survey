@@ -83,6 +83,16 @@ const target = process.argv[2] ?? 'assets/fonts/NotoSansCJKsc-Regular.otf';
  * fall back to upstream otherwise. A wrong owner is worse than the default one,
  * because the default at least points at a repository that exists.
  */
+/**
+ * Upstream repository, used when the remote cannot be trusted (no git, malformed
+ * URL, or a non-GitHub host).
+ *
+ * A named constant rather than three copies of the same literal scattered through
+ * the function: the value is one fact, and it appears in the printed hint as well
+ * as in the fallback, so the two must not drift.
+ */
+const UPSTREAM_SLUG = 'boyingliu01/dialog-survey';
+
 function repoSlugOf() {
   const GITHUB = 'github.com';
   let url;
@@ -94,7 +104,7 @@ function repoSlugOf() {
     }).trim();
   } catch {
     // No git, no remote: the tarball case this hint exists for.
-    return 'boyingliu01/dialog-survey';
+    return UPSTREAM_SLUG;
   }
 
   const slug = (host, path) => {
@@ -108,14 +118,14 @@ function repoSlugOf() {
 
   // scp-like: git@github.com:owner/repo.git  (a colon, but no scheme)
   const scp = /^[^@/]+@([^:/]+):(.+)$/.exec(url);
-  if (scp) return slug(scp[1], scp[2]) ?? 'boyingliu01/dialog-survey';
+  if (scp) return slug(scp[1], scp[2]) ?? UPSTREAM_SLUG;
 
   // Everything else: let the URL parser handle scheme, port and credentials.
   try {
     const parsed = new URL(url);
-    return slug(parsed.hostname, parsed.pathname) ?? 'boyingliu01/dialog-survey';
+    return slug(parsed.hostname, parsed.pathname) ?? UPSTREAM_SLUG;
   } catch {
-    return 'boyingliu01/dialog-survey';
+    return UPSTREAM_SLUG;
   }
 }
 

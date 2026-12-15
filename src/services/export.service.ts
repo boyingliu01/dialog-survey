@@ -56,7 +56,15 @@ export function resetExportModuleCacheForTests(): void {
  * `error` stream.
  */
 let cjkFontWarned = false;
-function warnMissingCjkFont(fontPath: string): void {
+/**
+ * Report a missing CJK font once per process.
+ *
+ * Named `report`, not `warn`: the name used to say `warn` while the body logged at
+ * `error` (see the comment above), which is the kind of mismatch that makes an
+ * operator grep for the wrong level. The LEVEL is a decision documented above; the
+ * NAME should not contradict it.
+ */
+function reportMissingCjkFont(fontPath: string): void {
   if (cjkFontWarned) return;
   cjkFontWarned = true;
   loggerError(
@@ -322,7 +330,7 @@ export class ExportService {
         warn('Failed to read CJK font for PDF', { fontPath: legacyPath });
       }
     }
-    warnMissingCjkFont(fontPath);
+    reportMissingCjkFont(fontPath);
     return 'body{font-family:"Noto Sans CJK SC","Noto Sans SC","Noto Sans",sans-serif}';
   }
 
