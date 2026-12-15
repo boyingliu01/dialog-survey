@@ -43,6 +43,28 @@ function extractVersion(text) {
   return match ? match[1] : null;
 }
 
+/**
+ * What pip actually installed, for the tools pip installs.
+ *
+ * `--version` is the tool reporting on ITSELF, and that can disagree with what
+ * pip resolved — measured 2026-12-15: one installation printed "1.5.55" from
+ * `detect-secrets-hook --version` while `pip show detect-secrets` reported 1.5.0.
+ * The pin had been written as 1.5.52, which exists on neither: PyPI's highest
+ * release is 1.5.0. Comparing only against the self-report let that stand, so the
+ * pin looked correct while being unsatisfiable.
+ *
+ * Returns undefined when pip does not know the distribution (a tarball or
+ * system-package install), in which case the self-report is all there is.
+ */
+function pipVersionOf(name) {
+  const run = spawnSync('python3', ['-c', `import importlib.metadata as m; print(m.version(${JSON.stringify(name)}))`], {
+    encoding: 'utf8',
+  });
+  if (run.error || run.status !== 0) return undefined;
+  const version = (run.stdout ?? '').trim();
+  return /^\d/.test(version) ? version : undefined;
+}
+
 /** Both output streams joined: some tools print versions to stderr. */
 function outputOf(run) {
   return `${run.stdout ?? ''}${run.stderr ?? ''}`;
@@ -56,7 +78,8 @@ function probe(name) {
   // output is still worth reading, because some tools warn and proceed.
   if (run.error) return { name, status: 'missing', detail: run.error.message };
   const version = extractVersion(outputOf(run));
-  if (version) return { name, status: 'found', version };
+  const pipVersion = pipVersionOf(name);
+  if (version) return { name, status: 'found', version, pipVersion };
   return { name, status: 'unparseable', detail: (run.stdout ?? '').trim() };
 }
 
@@ -85,12 +108,40 @@ const UNUSABLE_STATUSES = {
   unparseable: (actual) => `could not parse a version from "${actual.detail}"`,
 };
 
+/**
+ * Why a tool's self-report cannot be trusted for a pin comparison, if it cannot.
+ *
+ * Two numbers describe one installation when the tool and pip disagree, and
+ * nothing here can tell which is right — so the honest outcome is "cannot check",
+ * not a match. Extracted from `judge` so adding this check did not push that
+ * function past Gate 3's ratchet.
+ */
+function selfReportDisagreement(actual) {
+  if (!actual.pipVersion || actual.pipVersion === actual.version) return undefined;
+  return (
+    `reports ${actual.version} but pip has ${actual.pipVersion} installed — ` +
+    'the self-reported version is not what pip resolved, so a pin cannot be checked against it'
+  );
+}
+
 /** Judge one probe result against its config entry. */
 function judge(expected, actual) {
-  const unusable = UNUSABLE_STATUSES[actual.status];
-  if (unusable) return { ok: false, reason: unusable(actual) };
+  // Every way the comparison can be impossible is resolved first, because they are
+  // the same outcome for the reader: "this pin cannot be checked". The list is
+  // data, so adding a reason does not add a branch to this function — the
+  // `?.(...)` and `??` spellings of the same thing each cost one and pushed it
+  // past Gate 3's ratchet.
+  const blockers = [unusableReason(actual), selfReportDisagreement(actual)];
+  const blocked = blockers.find(Boolean);
+  if (blocked) return { ok: false, reason: blocked };
   if (actual.version === expected.pinned) return { ok: true };
   return { ok: false, reason: driftReason(expected, actual.version) };
+}
+
+/** The "cannot judge" message for an unusable probe, or undefined. */
+function unusableReason(actual) {
+  const unusable = UNUSABLE_STATUSES[actual.status];
+  return unusable ? unusable(actual) : undefined;
 }
 
 /**
