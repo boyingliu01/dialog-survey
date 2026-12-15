@@ -65,16 +65,25 @@ function toolchainInstalled(): boolean {
   const installed = runVerifier().code === 0;
   // Not just CI: GitHub Actions always sets it, but a self-hosted or alternative
   // runner may set only its own vendor variable — and then the absence would read
-  // as a laptop and skip, which is the hole this guard exists to close. Guessing
-  // from "there is no .git" was rejected: this script also runs inside tarball
-  // checkouts, where that absence means nothing.
-  const inCi = Boolean(
-    process.env['CI'] ??
-      process.env['GITHUB_ACTIONS'] ??
-      process.env['GITLAB_CI'] ??
-      process.env['BUILDKITE'] ??
-      process.env['JENKINS_URL']
-  );
+  // as a laptop and skip, which is the hole this guard exists to close.
+  //
+  // `??` and `Boolean()` were both wrong here, in opposite directions:
+  //   `CI=""`    — `??` stops at the empty string, so a runner that sets CI to ""
+  //                and GITHUB_ACTIONS to "true" is read as a laptop (fail-OPEN,
+  //                the dangerous direction).
+  //   `CI=false` — `Boolean("false")` is true, so a developer who opts out with
+  //                the widespread `CI=false` convention gets fail-CLOSED errors
+  //                on their own laptop.
+  // So each variable is normalised: present, non-empty, and not an explicit
+  // negation.
+  const on = (v: string | undefined): boolean =>
+    v !== undefined && v !== '' && v !== '0' && v.toLowerCase() !== 'false';
+  const inCi =
+    on(process.env['CI']) ||
+    on(process.env['GITHUB_ACTIONS']) ||
+    on(process.env['GITLAB_CI']) ||
+    on(process.env['BUILDKITE']) ||
+    on(process.env['JENKINS_URL']);
   if (!installed && inCi) {
     throw new Error(
       [

@@ -119,10 +119,11 @@ function fontFetchHints(ref = process.env.FONT_REF ?? 'master') {
     '      Re-run with FONT_REPO=<owner/repo> or FONT_REF=<tag or branch> to change',
     '      either one — the values above are already resolved, not placeholders.',
     '      then confirm: node scripts/verify-font-asset.mjs',
-    '      That last step is NOT optional: -f only fails on a non-2xx answer. A fork',
-    '      whose `master` exists but holds something else returns 200 with the wrong',
-    '      bytes, and the confirmation is what catches it (it checks the OpenType',
-    '      magic and the size, not just that a file arrived).',
+    '      That last step is NOT optional. `-f` fails only on HTTP >= 400; a 3xx it',
+    '      does not even follow without `-L`, and a fork whose `master` exists but',
+    '      holds something else answers 200 with the wrong bytes. The confirmation is',
+    '      what catches both: it checks the OpenType magic and the size, not merely',
+    '      that a file arrived.',
     '  404 on the URL above? your fork may default to `main`: re-run with FONT_REF=main',
     // VERIFIED end-to-end 2026-12-15 against the real endpoint:
     //   GET media.githubusercontent.com/media/<repo>/master/.../NotoSansCJKsc-Regular.otf
