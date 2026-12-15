@@ -151,11 +151,13 @@ describe('scripts/verify-gate-tools.cjs', () => {
    * construction. This one asks a different source — the package index — so it
    * can fail for a reason the install cannot hide.
    *
-   * It exists because the pin WAS wrong: `detect-secrets==1.5.52` had never been
-   * published, and the toolchain verifier agreed with it because it read
-   * `detect-secrets-hook --version` (1.5.55) rather than what pip resolved
-   * (1.5.0). Two local numbers, both consistent with the pin, neither about the
-   * thing being pinned.
+   * It exists because a pin was wrong and nobody could see it: the version was
+   * looked up at `pypi.org/pypi/detect-secrets/<v>`, which 404s for any 1.5.5x —
+   * those versions belong to `bc-detect-secrets`, the Bridgecrew fork that
+   * checkov requires and that actually provides `detect-secrets-hook` here. The
+   * upstream distribution tops out at 1.5.0. So the check has to ask about the
+   * DISTRIBUTION the pin names, not the command's name — `entry.package` says
+   * when they differ.
    *
    * A 404 for a specific version is an ANSWER and fails. So does being unable to
    * reach the index at all: "could not check" and "checked and fine" must not
@@ -167,7 +169,13 @@ describe('scripts/verify-gate-tools.cjs', () => {
     const unreachable: string[] = [];
     for (const [name, entry] of Object.entries(config)) {
       if (name.startsWith('$') || !entry?.pinned) continue;
-      const url = `https://pypi.org/pypi/${name}/${entry.pinned}/json`;
+      // The config KEY is the command name (`detect-secrets`), which is not
+      // always the DISTRIBUTION name: the hook is provided by the Bridgecrew fork
+      // `bc-detect-secrets`, and querying the upstream name for a fork version
+      // returns 404 — which is exactly the mistake that let a wrong pin stand.
+      // `package` says when they differ; the key is the fallback.
+      const distribution = (entry as { package?: string }).package ?? name;
+      const url = `https://pypi.org/pypi/${distribution}/${entry.pinned}/json`;
       // `curl --noproxy '*'`, not `fetch`: measured on this machine, fetch honours
       // the proxy environment and every request failed, which the "unreachable"
       // branch below then read as "cannot check" — a check that ran and saw

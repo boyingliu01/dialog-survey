@@ -27,9 +27,18 @@ const CONFIG = process.env['GATE_TOOLS_CONFIG'] || join(ROOT, 'tools', 'gate-too
 
 /** The command each config key is probed through. */
 const PROBES = {
-  lizard: { command: 'lizard', args: ['--version'] },
-  semgrep: { command: 'semgrep', args: ['--version'] },
-  'detect-secrets': { command: 'detect-secrets-hook', args: ['--version'] },
+  lizard: { command: 'lizard', args: ['--version'], package: 'lizard' },
+  semgrep: { command: 'semgrep', args: ['--version'], package: 'semgrep' },
+  // The command is `detect-secrets-hook`, but the DISTRIBUTION that provides it
+  // here is bc-detect-secrets (Bridgecrew's fork), which checkov 3.4.15 requires
+  // by exact version. Both distributions install a module named `detect_secrets`,
+  // so only one can be present per interpreter — asking pip about
+  // "detect-secrets" would find nothing and report the tool as unverifiable.
+  'detect-secrets': {
+    command: 'detect-secrets-hook',
+    args: ['--version'],
+    package: 'bc-detect-secrets',
+  },
 };
 
 /**
@@ -77,9 +86,9 @@ function pipVersionOf(name) {
  * branch. Same shape as `unusableReason` above — the reason lives in a helper so
  * `probe` keeps describing one thing.
  */
-function comparablePipVersion(name) {
-  if (!sameInstallation(name)) return undefined;
-  return pipVersionOf(name);
+function comparablePipVersion(commandName, packageName) {
+  if (!sameInstallation(commandName)) return undefined;
+  return pipVersionOf(packageName ?? commandName);
 }
 
 /**
@@ -148,7 +157,7 @@ function probe(name) {
   // output is still worth reading, because some tools warn and proceed.
   if (run.error) return { name, status: 'missing', detail: run.error.message };
   const version = extractVersion(outputOf(run));
-  const pipVersion = comparablePipVersion(name);
+  const pipVersion = comparablePipVersion(name, spec.package);
   if (version) return { name, status: 'found', version, pipVersion };
   return { name, status: 'unparseable', detail: (run.stdout ?? '').trim() };
 }

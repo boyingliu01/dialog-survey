@@ -117,7 +117,8 @@ if (onlyDeployed.length > 0) {
   // a test fixture because 26 of 27 fit). So ask the decisive question per finding:
   // does the candidate still report something at the same path AND line?
   //
-  // Measured answer for detect-secrets 1.5.55 -> 1.5.0: 0 of 27 lost locations are
+  // Measured answer for bc-detect-secrets 1.5.55 -> upstream detect-secrets 1.5.0:
+  // 0 of 27 lost locations are
   // still covered. So "1.5.55 just double-annotates" — which I asserted in two
   // earlier rounds — is FALSE. The losses are single-plugin findings on lines the
   // candidate no longer flags at all. What they are is test fixtures with obviously
