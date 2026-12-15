@@ -121,18 +121,23 @@ function repoSlugOf() {
   if (scp) return slug(scp[1], scp[2]) ?? UPSTREAM_SLUG;
 
   // Everything else: let the URL parser handle scheme, port and credentials.
+  //
+  // The try/catch covers ONLY the construction. `instanceof TypeError` was the
+  // first attempt at narrowing, and it was wrong: `slug()` throws TypeError for
+  // its own bugs too (a null regex match read as `m[1]`, a property of undefined,
+  // calling a non-function), so those would still be degraded to `UPSTREAM_SLUG`
+  // — silently, forever, looking like "the remote is odd". The fix is SCOPE, not
+  // exception class: parse inside the guard, and let everything after it fail
+  // loudly.
+  let parsed;
   try {
-    const parsed = new URL(url);
-    return slug(parsed.hostname, parsed.pathname) ?? UPSTREAM_SLUG;
-  } catch (err) {
-    // An unparseable remote is not an error the operator can act on — the hint
-    // still works, pointing at upstream. Narrowed to `TypeError` (what `new URL`
-    // throws on bad input) so a genuine bug inside `slug` is not swallowed with
-    // it: that one would silently degrade every URL to upstream and look like
-    // "the remote is odd" forever.
-    if (err instanceof TypeError) return UPSTREAM_SLUG;
-    throw err;
+    parsed = new URL(url);
+  } catch {
+    // An unparseable remote is not something the operator can act on; the hint
+    // still works, pointing at upstream.
+    return UPSTREAM_SLUG;
   }
+  return slug(parsed.hostname, parsed.pathname) ?? UPSTREAM_SLUG;
 }
 
 function fontFetchHints(ref = process.env.FONT_REF ?? 'master') {
