@@ -118,11 +118,16 @@ function sameInstallation(name) {
   //
   // `lastIndexOf` returns -1 for a bare command name (`command -v` can print
   // `lizard` on some shells), and `slice(0, -1)` then silently drops the last
-  // letter — `'lizard'` -> `'lizar'`, which matches no directory and reads as
-  // "different installation" for the wrong reason (review AR-02).
+  // letter — `'lizard'` -> `'lizar'` (review AR-02).
+  //
+  // A bare name is NOT a file in the current directory, so it must not resolve to
+  // `'.'` either: that is a different wrong answer, and two builtins would then
+  // compare equal to each other. It means "this is not a path at all", and the
+  // honest answer to "is it from that installation?" is no — we cannot tell, so we
+  // do not claim the two versions describe the same thing.
   const cut = binary.lastIndexOf('/');
-  const binaryDir = cut < 0 ? '.' : binary.slice(0, cut) || '/';
-  return binaryDir === dir.replace(/\/$/, '');
+  if (cut < 0) return false;
+  return (binary.slice(0, cut) || '/') === dir.replace(/\/$/, '');
 }
 
 /** Both output streams joined: some tools print versions to stderr. */
