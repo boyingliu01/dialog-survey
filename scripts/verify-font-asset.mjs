@@ -64,26 +64,59 @@ const target = process.argv[2] ?? 'assets/fonts/NotoSansCJKsc-Regular.otf';
 /**
  * `owner/repo` for the media URL, from the checkout's own remote when possible.
  *
- * AR-02: hardcoding the upstream owner meant a FORK got a 404 from the wrong
- * repository — while the same message told them media.githubusercontent.com needs
- * a token for private forks, i.e. it treated forks as a supported case. The remote
- * knows the answer, so ask it; fall back to upstream when there is no git (the
- * tarball case, which is the whole reason this hint exists).
+ * AR-02 / FC-01: hardcoding the upstream owner meant a FORK got a 404 from the
+ * wrong repository — while the same message told them media.githubusercontent.com
+ * needs a token for private forks, i.e. it treated forks as a supported case.
+ *
+ * Three things the first attempt got wrong, all of them the same class of error —
+ * "produce a plausible URL" instead of "produce a correct one":
+ *
+ *   1. A single regex mis-parsed SSH URLs with a port
+ *      (`ssh://git@github.com:22/owner/repo.git` — the `:22` was read as the
+ *      separator and the slug came out malformed).
+ *   2. It never validated the HOST, so a `gitlab.com` or `gitee.com` origin
+ *      produced a `media.githubusercontent.com` URL that 404s.
+ *   3. The catch-comment claimed non-GitHub remotes fell back to upstream. The
+ *      code did no such thing.
+ *
+ * The rule now: parse properly, trust the slug ONLY from a github.com remote, and
+ * fall back to upstream otherwise. A wrong owner is worse than the default one,
+ * because the default at least points at a repository that exists.
  */
 function repoSlugOf() {
+  const GITHUB = 'github.com';
+  let url;
   try {
-    const url = execFileSync('git', ['remote', 'get-url', 'origin'], {
+    url = execFileSync('git', ['remote', 'get-url', 'origin'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 5_000,
     }).trim();
-    // git@github.com:owner/repo.git and https://github.com/owner/repo.git alike.
-    const m = /[:/]([^/:]+)\/([^/]+?)(?:\.git)?$/.exec(url);
-    if (m) return `${m[1]}/${m[2]}`;
   } catch {
-    // No git, no remote, or a non-GitHub remote: fall through to upstream.
+    // No git, no remote: the tarball case this hint exists for.
+    return 'boyingliu01/dialog-survey';
   }
-  return 'boyingliu01/dialog-survey';
+
+  const slug = (host, path) => {
+    if (host.toLowerCase() !== GITHUB) return undefined;
+    const parts = path
+      .replace(/^\/+/, '')
+      .replace(/\.git$/, '')
+      .split('/');
+    return parts.length === 2 && parts.every(Boolean) ? `${parts[0]}/${parts[1]}` : undefined;
+  };
+
+  // scp-like: git@github.com:owner/repo.git  (a colon, but no scheme)
+  const scp = /^[^@/]+@([^:/]+):(.+)$/.exec(url);
+  if (scp) return slug(scp[1], scp[2]) ?? 'boyingliu01/dialog-survey';
+
+  // Everything else: let the URL parser handle scheme, port and credentials.
+  try {
+    const parsed = new URL(url);
+    return slug(parsed.hostname, parsed.pathname) ?? 'boyingliu01/dialog-survey';
+  } catch {
+    return 'boyingliu01/dialog-survey';
+  }
 }
 
 function fontFetchHints(ref = process.env.FONT_REF ?? 'master') {
@@ -102,8 +135,9 @@ function fontFetchHints(ref = process.env.FONT_REF ?? 'master') {
     // exists. `FONT_REF` overrides it when the reader is on a different release,
     // and the hint says so — an operator mid-deploy needs a line they can paste,
     // not one they must assemble from three variables.
-    '      (FONT_REPO=<owner/repo> and FONT_REF=<tag or branch> override the',
-    '       owner and the ref above; both are filled in from your git remote)',
+    '      (the owner comes from your git remote; the ref defaults to `master`).',
+    '      Re-run with FONT_REPO=<owner/repo> or FONT_REF=<tag or branch> to change',
+    '      either one — the values above are already resolved, not placeholders.',
     '      then confirm: node scripts/verify-font-asset.mjs',
     // VERIFIED end-to-end 2026-12-15 against the real endpoint:
     //   GET media.githubusercontent.com/media/<repo>/master/.../NotoSansCJKsc-Regular.otf
@@ -113,7 +147,7 @@ function fontFetchHints(ref = process.env.FONT_REF ?? 'master') {
     // hint said `main` before that was checked. The ref is a real value, not a
     // placeholder, because the reader this targets is mid-deploy with no git to
     // look one up.
-    '      private forks: media.githubusercontent.com needs a token for them.',
+    '      private forks: add -H "Authorization: Bearer $GITHUB_TOKEN".',
     '      offline / air-gapped: this route needs network access. Copy the font in',
     '      from another machine, then re-run this script to confirm the bytes.',
     '  (c) CI: set `lfs: true` on actions/checkout.',
