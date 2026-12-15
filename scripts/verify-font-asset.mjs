@@ -43,6 +43,41 @@ const FONT_MAGICS = [
 
 const target = process.argv[2] ?? 'assets/fonts/NotoSansCJKsc-Regular.otf';
 
+/**
+ * How to obtain the REAL font, for both kinds of checkout (issue #236).
+ *
+ * The original advice was `git lfs pull` alone, which is correct only when the
+ * directory is a git clone WITH git-lfs installed. #236 was filed by an operator
+ * who upgrades from the GitHub source tarball (`codeload`), never clones, and has
+ * no git-lfs: for them the only printed remedy was impossible, the v1.19.3 release
+ * carries no font asset, and the build could not proceed. Both routes are printed,
+ * and the HTTP one is spelled out in full rather than described, because the
+ * operator hitting this is in the middle of a deploy.
+ *
+ * `media.githubusercontent.com/media/<owner>/<repo>/<ref>/<path>` is the LFS media
+ * endpoint: it serves the OBJECT BYTES, whereas `raw.githubusercontent.com` serves
+ * the 133-byte pointer for the same path. Measured for v1.19.3: HTTP 200,
+ * 16,437,340 bytes, sha256 51792f609c7fd918ef5013ec46c64f8e7dc955015c5d492fd73945ba936188b3 —
+ * which is exactly the `oid` recorded in the pointer, so the download is verifiable.
+ */
+function fontFetchHints(ref = 'main') {
+  const url = `https://media.githubusercontent.com/media/boyingliu01/dialog-survey/${ref}/assets/fonts/NotoSansCJKsc-Regular.otf`;
+  // An ARRAY of lines joined at the end: Biome forbids string concatenation
+  // (useTemplate), and one template literal holding ten lines would be the only
+  // wall of text in this file.
+  return [
+    'Get the real font, either way:',
+    '  (a) git checkout with git-lfs:  git lfs install && git lfs pull',
+    '  (b) NO git (source tarball / codeload / air-gapped copy):',
+    `      curl -fL -o ${target} \\`,
+    `        ${url}`,
+    '      then confirm: node scripts/verify-font-asset.mjs',
+    '  (c) CI: set `lfs: true` on actions/checkout.',
+    'Skipping this does NOT fail loudly downstream — the image builds and runs, and',
+    'every exported PDF silently renders Chinese as blank boxes (issue #217).',
+  ].join('\n');
+}
+
 function fail(reason, hint) {
   process.stderr.write(`\n[verify-font-asset] FAILED: ${reason}\n`);
   if (hint) process.stderr.write(`${hint}\n`);
@@ -74,16 +109,13 @@ if (info.size > 0 && info.size < MIN_FONT_BYTES) {
   if (text.startsWith(LFS_POINTER_MAGIC)) {
     fail(
       `${target} is a Git LFS pointer (${info.size} bytes), not a font`,
-      'Fetch the real object, then rebuild:\n' +
-        '  git lfs install && git lfs pull\n' +
-        'CI: set `lfs: true` on actions/checkout. Without this the image builds\n' +
-        'and runs, and every exported PDF silently renders Chinese as blank boxes.'
+      `${fontFetchHints(process.env['FONT_REF'] ?? 'main')}\nThen rebuild the image.`
     );
   }
 
   fail(
     `${target} is only ${info.size} bytes — too small to be a CJK font`,
-    'The file is truncated or a placeholder. Re-fetch it with `git lfs pull`.'
+    `The file is truncated or a placeholder.\n${fontFetchHints(process.env['FONT_REF'] ?? 'main')}`
   );
 }
 
@@ -99,7 +131,7 @@ const isFont = FONT_MAGICS.some((magic) => head.equals(magic));
 if (!isFont) {
   fail(
     `${target} does not start with an OpenType/TrueType magic number (got ${head.toString('hex')})`,
-    'The file is not a font. Re-fetch it with `git lfs pull` and rebuild.'
+    `The file is not a font.\n${fontFetchHints(process.env['FONT_REF'] ?? 'main')}\nThen rebuild.`
   );
 }
 
