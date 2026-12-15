@@ -152,9 +152,10 @@ describe('scripts/verify-gate-tools.cjs', () => {
    * (1.5.0). Two local numbers, both consistent with the pin, neither about the
    * thing being pinned.
    *
-   * Network-dependent, so it is skipped when the index is unreachable rather than
-   * failing: a laptop on a proxy that blocks PyPI should not report a broken pin.
-   * A 404 for a specific version is an ANSWER and does fail.
+   * A 404 for a specific version is an ANSWER and fails. So does being unable to
+   * reach the index at all: "could not check" and "checked and fine" must not
+   * print the same thing, which is the failure this PR has found in four other
+   * places.
    */
   it('pins versions that actually exist on the package index', async () => {
     const config = readConfig() as Record<string, { pinned: string }>;
@@ -182,10 +183,19 @@ describe('scripts/verify-gate-tools.cjs', () => {
         `${name}==${entry.pinned} does not exist on PyPI (HTTP ${status}); the pin cannot be installed anywhere`
       ).toBe(200);
     }
-    if (unreachable.length === Object.keys(config).filter((k) => !k.startsWith('$')).length) {
-      // Every probe failed to connect: the index is unreachable, not the pins bad.
-      return;
-    }
+    // "Every probe failed to connect" used to `return`, which is precisely the
+    // fail-open this PR has been chasing: a check that reached nothing reported the
+    // same as a check that passed. I had just written that sentence about my own
+    // first attempt and then left the branch in place.
+    //
+    // No network here is not an answer, so it is a failure that says so. The one
+    // cost is a laptop with no egress failing this suite; that is the intended
+    // trade, because the alternative is a pin guard that is green on every machine
+    // whose proxy happens to block pypi.org.
+    expect(
+      unreachable,
+      `could not reach pypi.org for these packages, so their pins were NOT checked: ${unreachable.join(', ')}. This is not a pass — run it where the index is reachable.`
+    ).toEqual([]);
   }, 60_000);
 
   // SKIPPED HERE because this machine has no pinned toolchain installed (lizard,
