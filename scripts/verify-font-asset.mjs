@@ -28,6 +28,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { open, stat } from 'node:fs/promises';
+import { UPSTREAM_SLUG, resolveSlugFrom } from './lib/font-slug.mjs';
 
 /** The bundled CJK font is ~16 MB; anything under 1 MB is truncated or a stub. */
 const MIN_FONT_BYTES = 1024 * 1024;
@@ -83,18 +84,7 @@ const target = process.argv[2] ?? 'assets/fonts/NotoSansCJKsc-Regular.otf';
  * fall back to upstream otherwise. A wrong owner is worse than the default one,
  * because the default at least points at a repository that exists.
  */
-/**
- * Upstream repository, used when the remote cannot be trusted (no git, malformed
- * URL, or a non-GitHub host).
- *
- * A named constant rather than three copies of the same literal scattered through
- * the function: the value is one fact, and it appears in the printed hint as well
- * as in the fallback, so the two must not drift.
- */
-const UPSTREAM_SLUG = 'boyingliu01/dialog-survey';
-
 function repoSlugOf() {
-  const GITHUB = 'github.com';
   let url;
   try {
     url = execFileSync('git', ['remote', 'get-url', 'origin'], {
@@ -106,38 +96,7 @@ function repoSlugOf() {
     // No git, no remote: the tarball case this hint exists for.
     return UPSTREAM_SLUG;
   }
-
-  const slug = (host, path) => {
-    if (host.toLowerCase() !== GITHUB) return undefined;
-    const parts = path
-      .replace(/^\/+/, '')
-      .replace(/\.git$/, '')
-      .split('/');
-    return parts.length === 2 && parts.every(Boolean) ? `${parts[0]}/${parts[1]}` : undefined;
-  };
-
-  // scp-like: git@github.com:owner/repo.git  (a colon, but no scheme)
-  const scp = /^[^@/]+@([^:/]+):(.+)$/.exec(url);
-  if (scp) return slug(scp[1], scp[2]) ?? UPSTREAM_SLUG;
-
-  // Everything else: let the URL parser handle scheme, port and credentials.
-  //
-  // The try/catch covers ONLY the construction. `instanceof TypeError` was the
-  // first attempt at narrowing, and it was wrong: `slug()` throws TypeError for
-  // its own bugs too (a null regex match read as `m[1]`, a property of undefined,
-  // calling a non-function), so those would still be degraded to `UPSTREAM_SLUG`
-  // — silently, forever, looking like "the remote is odd". The fix is SCOPE, not
-  // exception class: parse inside the guard, and let everything after it fail
-  // loudly.
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    // An unparseable remote is not something the operator can act on; the hint
-    // still works, pointing at upstream.
-    return UPSTREAM_SLUG;
-  }
-  return slug(parsed.hostname, parsed.pathname) ?? UPSTREAM_SLUG;
+  return resolveSlugFrom(url);
 }
 
 function fontFetchHints(ref = process.env.FONT_REF ?? 'master') {
