@@ -102,13 +102,41 @@ jobs:
       # and a skip in CI means the pin is enforced nowhere while the badge stays
       # green, so the suite now THROWS instead. Installing them here is the other
       # half of that decision: the guard is fail-closed, so CI must satisfy it.
-      # Versions come from the pin file, not from `latest`, or the test would be
-      # comparing against something no one chose.
+      #
+      # Versions come from the pin file, not from `latest`: the test asserts that
+      # the pin matches PATH, so installing whatever pip resolves would make it
+      # assert that the pin equals a version nobody chose.
+      #
+      # What this DOES and does NOT prove, stated because it is easy to overclaim:
+      # a green run here proves the pinned versions INSTALL on a runner and that
+      # the two cases execute. It cannot prove the pins themselves are still the
+      # right versions — that comparison is against the same file the install read,
+      # so it passes by construction. Drift detection is `verify-gate-tools.cjs`
+      # run on a machine that has the tools, which is a different check.
       - name: Install pinned gate toolchain
         run: |
-          pip install --quiet "$(python3 -c "import json;d=json.load(open('tools/gate-tools.json'));print(f\"lizard=={d['lizard']['pinned']}\")")"
-          pip install --quiet "$(python3 -c "import json;d=json.load(open('tools/gate-tools.json'));print(f\"semgrep=={d['semgrep']['pinned']}\")")"
-          pip install --quiet "$(python3 -c "import json;d=json.load(open('tools/gate-tools.json'));print(f\"detect-secrets=={d['detect-secrets']['pinned']}\")")"
+          set -euo pipefail
+          specs=$(python3 - <<'PY'
+          import json
+          with open('tools/gate-tools.json') as fh:
+              pins = json.load(fh)
+          out = []
+          for name in ('lizard', 'semgrep', 'detect-secrets'):
+              pin = pins.get(name, {}).get('pinned')
+              # Fail closed: a missing or empty pin must stop the build here, not
+              # install "detect-secrets==None" and let the guard fire later with a
+              # message about a missing toolchain.
+              if not pin:
+                  raise SystemExit(f'gate-tools.json has no pinned version for {name}')
+              out.append(f'{name}=={pin}')
+          print(' '.join(out))
+          PY
+          )
+          echo "installing: $specs"
+          pip install --quiet $specs
+          for spec in $specs; do
+            pip show "${spec%%==*}" > /dev/null || { echo "::error::${spec} did not install"; exit 1; }
+          done
 
       - name: Run unit tests
         run: npx vitest run --exclude '**/*.integration.test.ts' --exclude 'tests/e2e/**'
