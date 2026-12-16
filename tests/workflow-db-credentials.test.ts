@@ -16,6 +16,13 @@ describe('workflow PostgreSQL credentials', () => {
     }
   });
 
+  it('keeps ephemeral PostgreSQL ports on the runner-local published port', () => {
+    for (const path of workflows) {
+      const yaml = readFileSync(path, 'utf8');
+      expect(yaml, path).toMatch(/ports:\s*\n\s+- 5432:5432/);
+    }
+  });
+
   it('derives each ephemeral service password from the workflow run', () => {
     for (const path of workflows) {
       const yaml = readFileSync(path, 'utf8');

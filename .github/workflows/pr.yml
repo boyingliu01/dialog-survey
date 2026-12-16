@@ -220,6 +220,7 @@ jobs:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: dialog_survey
+          # Ephemeral, loopback-only runner-local service; run_id avoids a committed reusable password.
           POSTGRES_PASSWORD: ${{ github.run_id }}
           POSTGRES_DB: dialog_survey
         ports:
