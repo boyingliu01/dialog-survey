@@ -24,8 +24,13 @@ describe('.gitignore keeps scripts/lib/ as a directory-level exception', () => {
    * ignored", which is the answer this test wants and therefore a false pass
    * (review 2). Distinguishing the two is the whole job.
    */
-  const isIgnored = (path: string): boolean => {
-    const run = spawnSync('git', ['check-ignore', '--no-index', path], { encoding: 'utf8' });
+  const isIgnored = (path: string, gitBinary = 'git'): boolean => {
+    const run = spawnSync(gitBinary, ['check-ignore', '--no-index', path], { encoding: 'utf8' });
+    // `error` when the binary is absent or not executable — `status` is null in
+    // that case, not a number, so the numeric guard below would let it through.
+    if (run.error) {
+      throw new Error(`git check-ignore could not run (${gitBinary}): ${run.error.message}`);
+    }
     if (run.status !== 0 && run.status !== 1) {
       throw new Error(
         `git check-ignore failed on ${path}: status ${String(run.status)} ${run.stderr ?? ''}`
@@ -49,6 +54,17 @@ describe('.gitignore keeps scripts/lib/ as a directory-level exception', () => {
       'scripts/lib/ is ignored again: a new helper there would never be committed, ' +
         'and every local test would still pass'
     ).toBe(false);
+  });
+
+  it('refuses to answer when git itself fails', () => {
+    // AR-03: the throw branch was the one line this file relied on to tell a
+    // crashed git from a real "not ignored" answer, and nothing exercised it.
+    // A missing binary makes spawn fail with status null, which is exactly the
+    // shape a broken environment produces.
+    expect(
+      () => isIgnored('scripts/lib/x.mjs', 'git-that-does-not-exist'),
+      'a git failure must not be reported as a verdict about the path'
+    ).toThrow(/git check-ignore could not run/);
   });
 
   it('still ignores the Python lib/ directory the rule was written for', () => {
