@@ -135,11 +135,26 @@ describe('tools/gate-tools.json', () => {
     const hook = spawnSync('sh', ['-c', 'command -v detect-secrets-hook'], {
       encoding: 'utf8',
     }).stdout.trim();
-    const interpreter = hook
-      ? spawnSync('head', ['-1', hook], { encoding: 'utf8' })
-          .stdout.replace(/^#!\s*/, '')
-          .trim()
-      : 'python3';
+    // Both console-script shebang shapes, resolved explicitly:
+    //   #!/path/to/python        -> that path
+    //   #!/usr/bin/env python3   -> python3, looked up on PATH
+    // Reading the shebang as a raw path is right for the first and wrong for the
+    // second, where the raw string names a program literally called
+    // "/usr/bin/env python3". Every failure (no hook, empty shebang, a bare word
+    // that is not a path) falls back to `python3` rather than throwing: this check
+    // validates a pin and must not become a test of how the hook was built.
+    const interpreter = ((): string => {
+      const raw = hook
+        ? spawnSync('head', ['-1', hook], { encoding: 'utf8' })
+            .stdout.replace(/^#!\s*/, '')
+            .trim()
+        : '';
+      if (!raw) return 'python3';
+      const [first, ...rest] = raw.split(/\s+/);
+      if (!first || !rest.length) return raw;
+      if (!first.endsWith('env')) return first;
+      return rest.find((word) => !word.startsWith('-')) ?? 'python3';
+    })();
     const installed = (pkg: string): boolean =>
       spawnSync(
         interpreter,
