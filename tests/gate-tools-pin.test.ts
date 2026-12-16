@@ -103,6 +103,46 @@ function toolchainInstalled(): boolean {
 }
 
 describe('tools/gate-tools.json', () => {
+  /**
+   * `package` is not optional for a tool whose command name is not its
+   * distribution name.
+   *
+   * Review AR-01/AR-02: every fallback in this repository is `entry.package ??
+   * name`, which silently assumes the command name is the distribution name. That
+   * assumption is exactly the one that was wrong — `detect-secrets-hook` comes
+   * from `bc-detect-secrets` — and it fails as a 404 from PyPI (or a confusing
+   * "pip has no metadata" from the verifier) rather than as the real answer.
+   *
+   * The rule this encodes: PROBES says which COMMAND to run; the pin file says
+   * which DISTRIBUTION that command comes from. Where they differ, the pin file
+   * must say so explicitly. A tool whose command name equals its distribution
+   * name needs no `package`.
+   */
+  it('names the distribution whenever the command is not the package', () => {
+    const config = readConfig() as Record<string, { pinned: string; package?: string }>;
+    // The structural fact: when the config KEY (which is the command the gates
+    // run) differs from the command this repo actually invokes, the two cannot be
+    // assumed to name the same distribution. `detect-secrets` vs
+    // `detect-secrets-hook` is exactly that, and it is what let a wrong pin stand.
+    const probes = readFileSync(SCRIPT, 'utf8');
+    for (const [key, entry] of Object.entries(config)) {
+      if (key.startsWith('$') || !entry?.pinned) continue;
+      // The probe for this key, read from the verifier rather than restated. The
+      // key is quoted in that table whenever it contains a hyphen, so both forms
+      // have to be accepted — a regex that only matched the bare form silently
+      // skipped the very entry this check exists for (measured: it matched
+      // nothing, and the check passed on a config with `package` deleted).
+      const keyPattern = key.includes('-') ? `'${key}'` : key;
+      const match = new RegExp(`${keyPattern}:\\s*\\{\\s*command:\\s*'([^']+)'`).exec(probes);
+      const command = match?.[1] ?? key;
+      const differs = command !== key;
+      expect(
+        differs ? Boolean(entry.package) : true,
+        `${key} is probed through the command "${command}", which is not its config name — record the distribution that provides it in \`package\`, or the PyPI check and the CI install will query a package that does not provide this version`
+      ).toBe(true);
+    }
+  });
+
   it('pins lizard at or above 1.24.1, where -Ecognitive landed', () => {
     const config = readConfig() as { lizard: { pinned: string; minimum: string } };
     expect(config.lizard.minimum).toBe('1.24.1');
