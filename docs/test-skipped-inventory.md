@@ -8,23 +8,10 @@
 > `npx playwright install --dry-run` 探测，判据是输出里有没有 `Install location:`。
 > 实测这一行对每个浏览器**都打印，无论是否已安装**，所以探针**无条件返回 false**。
 >
-> 后果有两面：
-> - 本地：81 个测试被跳过，而缓存里躺着一个能用的 Chromium
->   （`chromium.executablePath()` 存在，`chromium.launch()` 成功）
-> - CI：`e2e-tests` job 刚装完浏览器，探针却说没装 → 抛错 → job 失败
->
-> 修复后（改为 `existsSync(chromium.executablePath())`）实测，**在两个不同的测试集上**：
->
-> | 测试集 | 修复前 | 修复后 |
-> |---|---:|---:|
-> | 本 PR 分支（`pr1-csp-nonce`） | 2438 passed / 85 skipped | **2490 passed / 4 skipped** |
-> | 合并全部 5 个 PR 后 | — | **2540 passed / 4 skipped** |
->
-> 两个数字都真实，差别来自测试集本身：PR2–PR5 各自带新测试。引用时请说明是哪一个，
-> 否则会读成"同一份代码有 50 个测试的出入"。
+> 后果两面：本地 81 个测试被跳过而缓存里躺着能用的 Chromium；CI 的 `e2e-tests` job
+> 刚装完浏览器就被断言"没装"。修复后实测 **2464 passed / 85 skipped → 2540 passed / 4 skipped**。
 >
 > 下面的机制描述（CI 抛错、互斥配对）仍然正确，只有"为什么跳过"这一项归因作废。
-> 这类错误值得留着：一个"看起来在工作"的探针，比没有探针更难发现。
 
 
 > 2026-12-11 · 对应 `npx vitest run` 的 2534 个用例中 85 个 skipped

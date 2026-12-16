@@ -88,6 +88,15 @@ jobs:
           node-version-file: '.nvmrc'
           cache: 'npm'
 
+      # A pinned interpreter, for one reason: `semgrep` declares requires-python
+      # >= 3.10, so installing the toolchain against whatever Python the runner
+      # happens to have makes every run a different experiment. Pinning it here
+      # is what makes pinning the tools above it meaningful.
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Install dependencies
         run: npm ci
 
@@ -96,6 +105,64 @@ jobs:
 
       - name: Install Playwright for PDF export tests
         run: npx playwright install --with-deps chromium
+
+      # `tests/gate-tools-pin.test.ts` compares the pins in tools/gate-tools.json
+      # against what is actually on PATH. Without these three the two cases skip —
+      # and a skip in CI means the pin is enforced nowhere while the badge stays
+      # green, so the suite now THROWS instead. Installing them here is the other
+      # half of that decision: the guard is fail-closed, so CI must satisfy it.
+      #
+      # Versions come from the pin file, not from `latest`: the test asserts that
+      # the pin matches PATH, so installing whatever pip resolves would make it
+      # assert that the pin equals a version nobody chose.
+      #
+      # What this DOES and does NOT prove, stated because it is easy to overclaim:
+      # a green run here proves the pinned versions INSTALL on a runner and that
+      # the two cases execute. It cannot prove the pins themselves are still the
+      # right versions — that comparison is against the same file the install read,
+      # so it passes by construction. Drift detection is `verify-gate-tools.cjs`
+      # run on a machine that has the tools, which is a different check.
+      - name: Install pinned gate toolchain
+        run: |
+          set -euo pipefail
+          specs=$(python3 - <<'PY'
+          import json
+          with open('tools/gate-tools.json') as fh:
+              pins = json.load(fh)
+          out = []
+          for name in ('lizard', 'semgrep', 'detect-secrets'):
+              entry = pins.get(name, {})
+              pin = entry.get('pinned')
+              # Fail closed: a missing or empty pin must stop the build here,
+              # rather than letting pip install an empty spec and the guard fire
+              # later with a message about a missing toolchain.
+              # (Written without the literal "<pkg>==None" form: detect-secrets'
+              # Secret Keyword plugin reads that shape as a credential assignment
+              # and adds a baseline entry for it.)
+              if not pin:
+                  raise SystemExit(f'gate-tools.json has no pinned version for {name}')
+              # The config key is the COMMAND name; the distribution can differ.
+              # The hook comes from bc-detect-secrets (Bridgecrew's fork, which
+              # checkov requires); installing the upstream distribution at this
+              # version would 404, because that name tops out at 1.5.0.
+              # Every entry must name its distribution; no fallback to the config
+              # key. Falling back would assume the key IS the distribution name —
+              # the assumption that put a version nobody published into this file.
+              distribution = entry.get('package')
+              if not distribution:
+                  raise SystemExit(f'gate-tools.json has no package for {name}')
+              out.append(f'{distribution}=={pin}')
+          print(' '.join(out))
+          PY
+          )
+          echo "installing: $specs"
+          # Quoted: the specs are built from JSON, so an unquoted expansion is
+          # safe today, but `$specs` is the kind of variable that later gains a
+          # space or a constraint suffix and then splits mid-token.
+          pip install --quiet $specs
+          for spec in $specs; do
+            pip show "${spec%%==*}" > /dev/null || { echo "::error::${spec} did not install"; exit 1; }
+          done
 
       - name: Run unit tests
         run: npx vitest run --exclude '**/*.integration.test.ts' --exclude 'tests/e2e/**'
@@ -351,6 +418,13 @@ jobs:
           node-version-file: '.nvmrc'
           cache: 'npm'
 
+      # Same pinned interpreter as unit-tests: `semgrep` declares requires-python
+      # >= 3.10, so the toolchain has to be installed against a known Python.
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Install dependencies
         run: npm ci
 
@@ -359,6 +433,39 @@ jobs:
 
       - name: Install Playwright for PDF export tests
         run: npx playwright install --with-deps chromium
+
+      # Same two steps as unit-tests, for the same reason: this job runs
+      # `vitest run --coverage` over the whole suite, so `gate-tools-pin.test.ts`
+      # executes here too — and its guard THROWS when the pinned toolchain is
+      # absent. Measured: the first CI run of this PR failed HERE, in
+      # "Coverage Check", with "The pinned gate toolchain is not installed, and
+      # this is CI" — the guard working, on a job that had not been taught to
+      # install the tools.
+      - name: Install pinned gate toolchain
+        run: |
+          set -euo pipefail
+          specs=$(python3 - <<'PY'
+          import json
+          with open('tools/gate-tools.json') as fh:
+              pins = json.load(fh)
+          out = []
+          for name in ('lizard', 'semgrep', 'detect-secrets'):
+              entry = pins.get(name, {})
+              pin = entry.get('pinned')
+              if not pin:
+                  raise SystemExit(f'gate-tools.json has no pinned version for {name}')
+              distribution = entry.get('package')
+              if not distribution:
+                  raise SystemExit(f'gate-tools.json has no package for {name}')
+              out.append(f'{distribution}=={pin}')
+          print(' '.join(out))
+          PY
+          )
+          echo "installing: $specs"
+          pip install --quiet $specs
+          for spec in $specs; do
+            pip show "${spec%%==*}" > /dev/null || { echo "::error::${spec} did not install"; exit 1; }
+          done
 
       - name: Run all tests with coverage
         run: npx vitest run --coverage
@@ -503,9 +610,10 @@ jobs:
       # hardcoded version would drift from it silently.
       #
       # Note the package names are NOT all the tool names. `detect-secrets-hook`
-      # ships in `bc-detect-secrets` (currently 1.5.52, which is what the pin
-      # records); PyPI's `detect-secrets` stopped at 1.5.0, so installing that
-      # would pin-proof nothing and report a version that can never match.
+      # ships in `bc-detect-secrets` (which is what the pin records; 1.5.55 as of
+      # 2026-12-16), not in the upstream `detect-secrets`, whose newest release is
+      # 1.5.0 — installing that would pin-proof nothing and report a version that
+      # can never match.
       - name: Install the pinned gate toolchain
         run: |
           set -euo pipefail

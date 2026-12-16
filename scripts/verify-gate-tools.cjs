@@ -25,12 +25,8 @@ const ROOT = join(__dirname, '..');
 // touching the committed file.
 const CONFIG = process.env['GATE_TOOLS_CONFIG'] || join(ROOT, 'tools', 'gate-tools.json');
 
-/** The command each config key is probed through. */
-const PROBES = {
-  lizard: { command: 'lizard', args: ['--version'] },
-  semgrep: { command: 'semgrep', args: ['--version'] },
-  'detect-secrets': { command: 'detect-secrets-hook', args: ['--version'] },
-};
+/** The command each config key is probed through; see scripts/gate-tool-probes.cjs. */
+const { PROBES } = require('./gate-tool-probes.cjs');
 
 /**
  * `lizard --version` prints "1.25.0"; `semgrep --version` prints "1.183.0";
@@ -43,12 +39,104 @@ function extractVersion(text) {
   return match ? match[1] : null;
 }
 
+/**
+ * What pip actually installed, for the tools pip installs.
+ *
+ * `--version` is the tool reporting on ITSELF, and that can disagree with what
+ * pip resolved — measured 2026-12-15: one installation printed "1.5.55" from
+ * `detect-secrets-hook --version` while `pip show detect-secrets` reported 1.5.0.
+ * The pin had been written as 1.5.52, which exists on neither: PyPI's highest
+ * release is 1.5.0. Comparing only against the self-report let that stand, so the
+ * pin looked correct while being unsatisfiable.
+ *
+ * Returns undefined when pip does not know the distribution (a tarball or
+ * system-package install), in which case the self-report is all there is.
+ */
+function pipVersionOf(name) {
+  const run = spawnSync(
+    'python3',
+    ['-c', `import importlib.metadata as m; print(m.version(${JSON.stringify(name)}))`],
+    {
+      encoding: 'utf8',
+    }
+  );
+  if (run.error || run.status !== 0) return undefined;
+  const version = (run.stdout ?? '').trim();
+  return /^\d/.test(version) ? version : undefined;
+}
+
+/**
+ * The pip record, but only when it describes the same installation as the binary.
+ *
+ * Extracted from `probe` because the inline ternary pushed that function past
+ * Gate 3's ratchet (5 -> 6): a decision written as an expression is still a
+ * branch. Same shape as `unusableReason` above — the reason lives in a helper so
+ * `probe` keeps describing one thing.
+ */
+function comparablePipVersion(commandName, packageName) {
+  if (!sameInstallation(commandName)) return undefined;
+  return pipVersionOf(packageName ?? commandName);
+}
+
+/**
+ * Whether the binary on PATH was installed BY the interpreter we ask pip.
+ *
+ * Review AR-01: reading both versions is not enough when they can legitimately
+ * describe two different installations. A console script lives in its owning
+ * environment's bin directory, so comparing that directory with
+ * `sysconfig.get_path('scripts')` answers "are these even the same thing?" — and
+ * if they are not, a disagreement is provenance noise, not drift.
+ *
+ * Measured before writing it: `which -a detect-secrets-hook` finds two copies on
+ * this machine (`~/.local/bin`, `/usr/local/bin`), both 1.5.55 — so the previous
+ * behaviour was correct HERE, but it would have reported a false FAIL wherever
+ * the earlier PATH entry belonged to a different Python.
+ */
+function sameInstallation(name) {
+  // `name` goes in as a POSITIONAL argument, never interpolated into the shell
+  // string (review AR-01/TC-01). It is a constant from PROBES today, but a helper
+  // that builds a shell command out of its argument is an injection surface the
+  // moment someone passes something less constant — and the fix costs one word.
+  const which = spawnSync('sh', ['-c', 'command -v "$1"', 'sh', name], { encoding: 'utf8' });
+  const binary = (which.stdout ?? '').trim();
+  if (!binary) return false;
+  const scripts = spawnSync(
+    'python3',
+    ['-c', 'import sysconfig; print(sysconfig.get_path("scripts"))'],
+    { encoding: 'utf8' }
+  );
+  const dir = (scripts.stdout ?? '').trim();
+  if (!dir) return false;
+  // Compare the DIRECTORY, exactly. A prefix test on `dir + '/'` would accept
+  // `/usr/local/bin2/detect-secrets-hook` as living in `/usr/local/bin`, which is
+  // the same class of mistake as a `startsWith` host check passing
+  // `evil-github.com` (found earlier in this PR's font hint).
+  //
+  // `lastIndexOf` returns -1 for a bare command name (`command -v` can print
+  // `lizard` on some shells), and `slice(0, -1)` then silently drops the last
+  // letter — `'lizard'` -> `'lizar'` (review AR-02).
+  //
+  // A bare name is NOT a file in the current directory, so it must not resolve to
+  // `'.'` either: that is a different wrong answer, and two builtins would then
+  // compare equal to each other. It means "this is not a path at all", and the
+  // honest answer to "is it from that installation?" is no — we cannot tell, so we
+  // do not claim the two versions describe the same thing.
+  const cut = binary.lastIndexOf('/');
+  if (cut < 0) return false;
+  // `\/+$`, not `\/$`: `sysconfig` never reports `//` today, but stripping ONE
+  // trailing slash turns `//` into `/` instead of into the root it names, which
+  // would compare unequal to a root-level binary. Measured before the change:
+  //   '//'               -> '/'   (wrong, should be '')
+  //   '/usr/local/bin/'  -> '/usr/local/bin'
+  return (binary.slice(0, cut) || '/') === dir.replace(/\/+$/, '');
+}
+
 /** Both output streams joined: some tools print versions to stderr. */
 function outputOf(run) {
   return `${run.stdout ?? ''}${run.stderr ?? ''}`;
 }
 
-function probe(name) {
+function probe(name, packageName) {
   const spec = PROBES[name];
   if (!spec) return { name, status: 'unprobeable' };
   const run = spawnSync(spec.command, spec.args, { encoding: 'utf8' });
@@ -56,7 +144,10 @@ function probe(name) {
   // output is still worth reading, because some tools warn and proceed.
   if (run.error) return { name, status: 'missing', detail: run.error.message };
   const version = extractVersion(outputOf(run));
-  if (version) return { name, status: 'found', version };
+  // `package` comes from the config entry (probe's caller); PROBES knows only how
+  // to ASK a tool its version.
+  const pipVersion = comparablePipVersion(name, packageName);
+  if (version) return { name, status: 'found', version, pipVersion };
   return { name, status: 'unparseable', detail: (run.stdout ?? '').trim() };
 }
 
@@ -80,17 +171,54 @@ function compareVersions(a, b) {
  * (install it / fix the config / the tool printed something unexpected).
  */
 const UNUSABLE_STATUSES = {
+  'no-package': () =>
+    'records no `package`: every entry names the distribution that provides its command, ' +
+    'even when that name equals the config key — otherwise the pin cannot be checked against a real package',
   missing: () => 'not installed',
   unprobeable: () => 'no probe defined',
   unparseable: (actual) => `could not parse a version from "${actual.detail}"`,
 };
 
+/**
+ * Why a tool's self-report cannot be trusted for a pin comparison, if it cannot.
+ *
+ * Two numbers describe one installation when the tool and pip disagree, and
+ * nothing here can tell which is right — so the honest outcome is "cannot check",
+ * not a match. Extracted from `judge` so adding this check did not push that
+ * function past Gate 3's ratchet.
+ */
+function selfReportDisagreement(actual) {
+  if (!actual.pipVersion || actual.pipVersion === actual.version) return undefined;
+  // "cannot be checked" alone sounds like a shrug, and two reviewers read it as
+  // one — as though the pin were being skipped rather than failed. The verdict was
+  // always ok:false, but the sentence has to say the same thing the exit code
+  // does: a pin that cannot be verified is NOT a pin that is fine.
+  return `reports ${actual.version} but pip has ${actual.pipVersion} installed — the self-reported version is not what pip resolved, so this pin cannot be checked, and an uncheckable pin is a FAILED pin`;
+}
+
 /** Judge one probe result against its config entry. */
 function judge(expected, actual) {
-  const unusable = UNUSABLE_STATUSES[actual.status];
-  if (unusable) return { ok: false, reason: unusable(actual) };
+  // Every way the comparison can be impossible is resolved first, because they are
+  // the same outcome for the reader: "this pin cannot be checked". The list is
+  // data, so adding a reason does not add a branch to this function — the
+  // `?.(...)` and `??` spellings of the same thing each cost one and pushed it
+  // past Gate 3's ratchet.
+  const blockers = [unusableReason(actual), selfReportDisagreement(actual)];
+  // Any reason at all means "cannot judge", and the reasons are always strings
+  // when present — so joining them keeps the predicate a plain truth test. The
+  // earlier `find((r) => r !== undefined && r !== null)` and its `??` rewrite each
+  // cost a branch: Gate 3 charges the arrow body, and CCN 1 -> 2 exceeds this
+  // file's baseline.
+  const blocked = [blockers.join('')].find((reason) => reason.length > 0);
+  if (blocked) return { ok: false, reason: blocked };
   if (actual.version === expected.pinned) return { ok: true };
   return { ok: false, reason: driftReason(expected, actual.version) };
+}
+
+/** The "cannot judge" message for an unusable probe, or undefined. */
+function unusableReason(actual) {
+  const unusable = UNUSABLE_STATUSES[actual.status];
+  return unusable ? unusable(actual) : undefined;
 }
 
 /**
@@ -144,7 +272,12 @@ function loadConfig() {
 /** Probe and judge every declared tool. */
 function judgeAll(config, names) {
   return names.map((name) => {
-    const actual = probe(name);
+    // A missing `package` is a configuration error here too, not only in CI
+    // (review AR-01): without it a laptop silently assumed the config key named
+    // the distribution while CI refused the same file. Checked at this level so
+    // `probe` keeps describing one thing and stays under Gate 3's ratchet.
+    const packageName = config[name]?.package;
+    const actual = packageName ? probe(name, packageName) : { name, status: 'no-package' };
     return { name, expected: config[name].pinned, ...actual, ...judge(config[name], actual) };
   });
 }

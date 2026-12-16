@@ -26,7 +26,9 @@
  * Usage: node scripts/verify-font-asset.mjs [path]
  * Exit:  0 = a real font, 1 = pointer / not a font / unreadable / too small.
  */
+import { execFileSync } from 'node:child_process';
 import { open, stat } from 'node:fs/promises';
+import { UPSTREAM_SLUG, resolveSlugFrom } from './lib/font-slug.mjs';
 
 /** The bundled CJK font is ~16 MB; anything under 1 MB is truncated or a stub. */
 const MIN_FONT_BYTES = 1024 * 1024;
@@ -42,6 +44,104 @@ const FONT_MAGICS = [
 ];
 
 const target = process.argv[2] ?? 'assets/fonts/NotoSansCJKsc-Regular.otf';
+
+/**
+ * How to obtain the REAL font, for both kinds of checkout (issue #236).
+ *
+ * The original advice was `git lfs pull` alone, which is correct only when the
+ * directory is a git clone WITH git-lfs installed. #236 was filed by an operator
+ * who upgrades from the GitHub source tarball (`codeload`), never clones, and has
+ * no git-lfs: for them the only printed remedy was impossible, the v1.19.3 release
+ * carries no font asset, and the build could not proceed. Both routes are printed,
+ * and the HTTP one is spelled out in full rather than described, because the
+ * operator hitting this is in the middle of a deploy.
+ *
+ * `media.githubusercontent.com/media/<owner>/<repo>/<ref>/<path>` is the LFS media
+ * endpoint: it serves the OBJECT BYTES, whereas `raw.githubusercontent.com` serves
+ * the 133-byte pointer for the same path. Measured for v1.19.3: HTTP 200,
+ * 16,437,340 bytes, sha256 51792f609c7fd918ef5013ec46c64f8e7dc955015c5d492fd73945ba936188b3 —
+ * which is exactly the `oid` recorded in the pointer, so the download is verifiable.
+ */
+/**
+ * `owner/repo` for the media URL, from the checkout's own remote when possible.
+ *
+ * AR-02 / FC-01: hardcoding the upstream owner meant a FORK got a 404 from the
+ * wrong repository — while the same message told them media.githubusercontent.com
+ * needs a token for private forks, i.e. it treated forks as a supported case.
+ *
+ * Three things the first attempt got wrong, all of them the same class of error —
+ * "produce a plausible URL" instead of "produce a correct one":
+ *
+ *   1. A single regex mis-parsed SSH URLs with a port
+ *      (`ssh://git@github.com:22/owner/repo.git` — the `:22` was read as the
+ *      separator and the slug came out malformed).
+ *   2. It never validated the HOST, so a `gitlab.com` or `gitee.com` origin
+ *      produced a `media.githubusercontent.com` URL that 404s.
+ *   3. The catch-comment claimed non-GitHub remotes fell back to upstream. The
+ *      code did no such thing.
+ *
+ * The rule now: parse properly, trust the slug ONLY from a github.com remote, and
+ * fall back to upstream otherwise. A wrong owner is worse than the default one,
+ * because the default at least points at a repository that exists.
+ */
+function repoSlugOf() {
+  let url;
+  try {
+    url = execFileSync('git', ['remote', 'get-url', 'origin'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5_000,
+    }).trim();
+  } catch {
+    // No git, no remote: the tarball case this hint exists for.
+    return UPSTREAM_SLUG;
+  }
+  return resolveSlugFrom(url);
+}
+
+function fontFetchHints(ref = process.env.FONT_REF ?? 'master') {
+  const slug = process.env.FONT_REPO ?? repoSlugOf();
+  const url = `https://media.githubusercontent.com/media/${slug}/${ref}/assets/fonts/NotoSansCJKsc-Regular.otf`;
+  // An ARRAY of lines joined at the end: Biome forbids string concatenation
+  // (useTemplate), and one template literal holding ten lines would be the only
+  // wall of text in this file.
+  return [
+    'Get the real font, either way:',
+    '  (a) git checkout with git-lfs:  git lfs install && git lfs pull',
+    '  (b) NO git (source tarball / codeload; needs network access):',
+    `      curl -fL -o ${target} \\`,
+    `        ${url}`,
+    // The ref is a real value, not a placeholder: this default is a tag that
+    // exists. `FONT_REF` overrides it when the reader is on a different release,
+    // and the hint says so — an operator mid-deploy needs a line they can paste,
+    // not one they must assemble from three variables.
+    '      (the owner comes from your git remote; the ref defaults to `master`).',
+    '      Re-run with FONT_REPO=<owner/repo> or FONT_REF=<tag or branch> to change',
+    '      either one — the values above are already resolved, not placeholders.',
+    '      then confirm: node scripts/verify-font-asset.mjs',
+    '      That last step is NOT optional. `-f` fails only on HTTP >= 400; a 3xx it',
+    '      does not even follow without `-L`, and a fork whose `master` exists but',
+    '      holds something else answers 200 with the wrong bytes. The confirmation is',
+    '      what catches both: it checks the OpenType magic and the size, not merely',
+    '      that a file arrived.',
+    '  404 on the URL above? `master` is THIS repository default branch; a fork',
+    '  may use `main`; re-run with FONT_REF=main.',
+    // VERIFIED end-to-end 2026-12-15 against the real endpoint:
+    //   GET media.githubusercontent.com/media/<repo>/master/.../NotoSansCJKsc-Regular.otf
+    //   -> HTTP 206, first 16 bytes `OTTO \0 020 001 \0 \0 004 \0 \0 B A S E`
+    //      (the OpenType magic), i.e. the LFS object bytes, not the 133-byte pointer.
+    // `main` returned 404 — this repository's default branch is `master`, and the
+    // hint said `main` before that was checked. The ref is a real value, not a
+    // placeholder, because the reader this targets is mid-deploy with no git to
+    // look one up.
+    '      private forks: add -H "Authorization: Bearer $GITHUB_TOKEN".',
+    '      offline / air-gapped: this route needs network access. Copy the font in',
+    '      from another machine, then re-run this script to confirm the bytes.',
+    '  (c) CI: set `lfs: true` on actions/checkout.',
+    'Skipping this does NOT fail loudly downstream — the image builds and runs, and',
+    'every exported PDF silently renders Chinese as blank boxes (issue #217).',
+  ].join('\n');
+}
 
 function fail(reason, hint) {
   process.stderr.write(`\n[verify-font-asset] FAILED: ${reason}\n`);
@@ -74,16 +174,13 @@ if (info.size > 0 && info.size < MIN_FONT_BYTES) {
   if (text.startsWith(LFS_POINTER_MAGIC)) {
     fail(
       `${target} is a Git LFS pointer (${info.size} bytes), not a font`,
-      'Fetch the real object, then rebuild:\n' +
-        '  git lfs install && git lfs pull\n' +
-        'CI: set `lfs: true` on actions/checkout. Without this the image builds\n' +
-        'and runs, and every exported PDF silently renders Chinese as blank boxes.'
+      `${fontFetchHints(process.env['FONT_REF'] ?? 'master')}\nThen rebuild the image.`
     );
   }
 
   fail(
     `${target} is only ${info.size} bytes — too small to be a CJK font`,
-    'The file is truncated or a placeholder. Re-fetch it with `git lfs pull`.'
+    `The file is truncated or a placeholder.\n${fontFetchHints(process.env['FONT_REF'] ?? 'master')}`
   );
 }
 
@@ -99,7 +196,7 @@ const isFont = FONT_MAGICS.some((magic) => head.equals(magic));
 if (!isFont) {
   fail(
     `${target} does not start with an OpenType/TrueType magic number (got ${head.toString('hex')})`,
-    'The file is not a font. Re-fetch it with `git lfs pull` and rebuild.'
+    `The file is not a font.\n${fontFetchHints(process.env['FONT_REF'] ?? 'master')}\nThen rebuild.`
   );
 }
 

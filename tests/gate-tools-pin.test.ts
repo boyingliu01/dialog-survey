@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -49,11 +50,197 @@ function runVerifier(configPath?: string): { code: number; stdout: string; stder
  * asserted on every machine that has them, and "a missing tool fails" is
  * covered separately by the stub-PATH test below.
  */
+/**
+ * Whether the pinned toolchain is present.
+ *
+ * In CI an absent toolchain is a FAILURE, not a skip (TC-02): if the runner never
+ * installs lizard / semgrep / detect-secrets, these two cases skip forever and the
+ * pin is enforced nowhere — a green badge over an unrun check, which is the exact
+ * failure this file exists to catch. Locally the absence is ordinary (most
+ * checkouts do not have the gate toolchain installed) and skipping is right.
+ *
+ * GitHub Actions sets `CI=true`; see tests/helpers/browser-available.ts for the
+ * same reasoning applied to browsers.
+ */
 function toolchainInstalled(): boolean {
-  return runVerifier().code === 0;
+  const installed = runVerifier().code === 0;
+  // Not just CI: GitHub Actions always sets it, but a self-hosted or alternative
+  // runner may set only its own vendor variable — and then the absence would read
+  // as a laptop and skip, which is the hole this guard exists to close.
+  //
+  // `??` and `Boolean()` were both wrong here, in opposite directions:
+  //   `CI=""`    — `??` stops at the empty string, so a runner that sets CI to ""
+  //                and GITHUB_ACTIONS to "true" is read as a laptop (fail-OPEN,
+  //                the dangerous direction).
+  //   `CI=false` — `Boolean("false")` is true, so a developer who opts out with
+  //                the widespread `CI=false` convention gets fail-CLOSED errors
+  //                on their own laptop.
+  // So each variable is normalised: present, non-empty, and not an explicit
+  // negation.
+  //
+  // `CI=''` is treated as SET, not as absent (review AR-03): a runner that exports
+  // an empty value is a runner, and reading its emptiness as "not CI" is a silent
+  // skip inside the fail-closed guard that exists to prevent silent skips. Only an
+  // explicit opt-out ('0' / 'false') counts as a no; an empty string does not.
+  const on = (v: string | undefined): boolean =>
+    v !== undefined && v !== '0' && v.toLowerCase() !== 'false';
+  const inCi =
+    on(process.env['CI']) ||
+    on(process.env['GITHUB_ACTIONS']) ||
+    on(process.env['GITLAB_CI']) ||
+    on(process.env['BUILDKITE']) ||
+    on(process.env['JENKINS_URL']);
+  if (!installed && inCi) {
+    throw new Error(
+      [
+        'The pinned gate toolchain is not installed, and this is CI.',
+        'The two verification cases below would skip, leaving the pin enforced nowhere.',
+        'Install it (see tools/gate-tools.json + scripts/verify-gate-tools.cjs), or',
+        'remove this suite from the job explicitly — do not let it report green.',
+      ].join('\n')
+    );
+  }
+  return installed;
 }
 
 describe('tools/gate-tools.json', () => {
+  /**
+   * Two distributions must never claim the same module.
+   *
+   * `bc-detect-secrets` (the fork) and upstream `detect-secrets` both install a
+   * module named `detect_secrets`, so whichever pip installs last silently wins
+   * and the pin starts describing a package that is not the one running. The pin
+   * file records `bc-detect-secrets` precisely because checkov requires the fork;
+   * this asserts the environment has not been given the other one as well.
+   *
+   * Advisory rather than fatal when the environment has neither (a bare checkout):
+   * the assertion is about not having BOTH.
+   */
+  it('does not let two distributions own the same module', () => {
+    // Upstream `detect-secrets` and the fork `bc-detect-secrets` BOTH install a
+    // module named `detect_secrets`, so pip's last install silently wins and the
+    // pin starts describing a package that is not the one running. The pin file
+    // names the fork because checkov requires it; this asserts the environment has
+    // not also been given the upstream distribution.
+    //
+    // Scoped to the collision the project actually has. A general "these two
+    // packages share a module" detector needs the wheel metadata for both, which
+    // is a different tool; what matters here is that this specific pair stays
+    // exclusive, and that is checkable with one import.
+    // Ask the interpreter that RUNS the hook, not whatever `python3` means on
+    // PATH. Measured here: the hook's shebang is python3.14, which has only the
+    // fork; python3.10 on PATH has BOTH (detect-secrets 1.5.0 and
+    // bc-detect-secrets 1.5.52) and is not used by any gate. Asserting against
+    // the wrong interpreter would fail on a machine whose gates are fine.
+    const hook = spawnSync('sh', ['-c', 'command -v detect-secrets-hook'], {
+      encoding: 'utf8',
+    }).stdout.trim();
+    // Both console-script shebang shapes, resolved explicitly:
+    //   #!/path/to/python        -> that path
+    //   #!/usr/bin/env python3   -> python3, looked up on PATH
+    // Reading the shebang as a raw path is right for the first and wrong for the
+    // second, where the raw string names a program literally called
+    // "/usr/bin/env python3". Every failure (no hook, empty shebang, a bare word
+    // that is not a path) falls back to `python3` rather than throwing: this check
+    // validates a pin and must not become a test of how the hook was built.
+    const interpreter = ((): string => {
+      const raw = (
+        hook
+          ? spawnSync('head', ['-1', hook], { encoding: 'utf8' })
+              .stdout.replace(/^#!\s*/, '')
+              .trim()
+          : ''
+      ).trim();
+      // `.trim()` twice on purpose: `#!/bin/sh ` (trailing space) and a
+      // whitespace-only shebang both have to reach the `!raw` branch, or the
+      // guard passes a string that split into empty tokens.
+      if (!raw) return 'python3';
+      const [first, ...rest] = raw.split(/\s+/).filter(Boolean);
+      if (!first) return 'python3';
+      // `env` exactly, or a path ending in `/env`: `endsWith('env')` alone
+      // misreads `/usr/bin/virtualenv` and `~/.pyenv/.../env` as the command.
+      const isEnv = first === 'env' || first.endsWith('/env');
+      if (!isEnv) return rest.length > 0 ? first : raw;
+      // Inside `env`: skip flags (`-S`, `-u`) AND `NAME=value` assignments, which
+      // `env` accepts before the command. `env -S "python3 -u"` keeps the quoting
+      // inside one token, so the value never looks like an assignment or a flag.
+      const program = rest.find(
+        (word) => !word.startsWith('-') && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)
+      );
+      // A bare `env` with no program names no interpreter; fall back rather than
+      // hand the caller the string "env".
+      return program ?? 'python3';
+    })();
+    const installed = (pkg: string): boolean =>
+      spawnSync(
+        interpreter,
+        ['-c', `import importlib.metadata as m; m.version(${JSON.stringify(pkg)})`],
+        {
+          encoding: 'utf8',
+        }
+      ).status === 0;
+
+    const present = ['detect-secrets', 'bc-detect-secrets'].filter(installed);
+    expect(
+      present.length,
+      `${present.join(' and ')} both install a module called detect_secrets; only one can be present, so a pin naming one cannot be verified against an environment running the other`
+    ).toBeLessThan(2);
+  });
+
+  /**
+   * `package` is not optional for a tool whose command name is not its
+   * distribution name.
+   *
+   * Review AR-01/AR-02: every fallback in this repository is `entry.package ??
+   * name`, which silently assumes the command name is the distribution name. That
+   * assumption is exactly the one that was wrong — `detect-secrets-hook` comes
+   * from `bc-detect-secrets` — and it fails as a 404 from PyPI (or a confusing
+   * "pip has no metadata" from the verifier) rather than as the real answer.
+   *
+   * The rule this encodes: PROBES says which COMMAND to run; the pin file says
+   * which DISTRIBUTION that command comes from. Where they differ, the pin file
+   * must say so explicitly. A tool whose command name equals its distribution
+   * name needs no `package`.
+   */
+  it('names the distribution whenever the command is not the package', () => {
+    const config = readConfig() as Record<string, { pinned: string; package?: string }>;
+    // The structural fact: when the config KEY (which is the command the gates
+    // run) differs from the command this repo actually invokes, the two cannot be
+    // assumed to name the same distribution. `detect-secrets` vs
+    // `detect-secrets-hook` is exactly that, and it is what let a wrong pin stand.
+    //
+    // PROBES is imported here for the probe side of the pairing: an entry with no
+    // probe is never asked for a version, and a probe with no entry is never
+    // checked. The first version of this test read the table out of the source
+    // with a regex, matched nothing (`detect-secrets` is written quoted because of
+    // the hyphen) and passed while `package` was deleted — a contract test that
+    // reads its subject through a pattern is a decoration, so both sides are
+    // imported now.
+    const { PROBES } = createRequire(import.meta.url)('../scripts/gate-tool-probes.cjs') as {
+      PROBES: Record<string, { command: string; args: string[] }>;
+    };
+    // Every declared pin must have a probe, or it is never verified; every probe
+    // must have a pin, or the gate runs a version nobody chose.
+    expect(
+      Object.keys(config)
+        .filter((k) => !k.startsWith('$') && config[k]?.pinned)
+        .sort(),
+      'tools/gate-tools.json and scripts/gate-tool-probes.cjs disagree about which tools exist'
+    ).toEqual(Object.keys(PROBES).sort());
+    for (const [key, entry] of Object.entries(config)) {
+      if (key.startsWith('$') || !entry?.pinned) continue;
+      // EVERY entry names its distribution, not only those whose command differs.
+      // The weaker rule ("required when command !== key") still encodes the
+      // assumption that a matching key and command imply a matching distribution —
+      // which is the assumption this whole change removed. Requiring it always
+      // means the CI install and the PyPI check never guess.
+      expect(
+        Boolean(entry.package),
+        `${key} records no \`package\`. Every entry names the distribution that provides its command, even when that name is the same as the config key — otherwise the CI install and the PyPI check fall back to assuming the key is the package and can query a distribution that does not provide this version`
+      ).toBe(true);
+    }
+  });
+
   it('pins lizard at or above 1.24.1, where -Ecognitive landed', () => {
     const config = readConfig() as { lizard: { pinned: string; minimum: string } };
     expect(config.lizard.minimum).toBe('1.24.1');
@@ -96,6 +283,87 @@ describe('scripts/verify-gate-tools.cjs', () => {
   });
 
   // Only meaningful where the tools are installed; see toolchainInstalled() above.
+  /**
+   * AR-02: every other check here compares the pin against the INSTALLED
+   * toolchain, which a CI that installs from the same pin file makes true by
+   * construction. This one asks a different source — the package index — so it
+   * can fail for a reason the install cannot hide.
+   *
+   * It exists because a pin was wrong and nobody could see it: the version was
+   * looked up at `pypi.org/pypi/detect-secrets/<v>`, which 404s for any 1.5.5x —
+   * those versions belong to `bc-detect-secrets`, the Bridgecrew fork that
+   * checkov requires and that actually provides `detect-secrets-hook` here. The
+   * upstream distribution tops out at 1.5.0. So the check has to ask about the
+   * DISTRIBUTION the pin names, not the command's name — `entry.package` says
+   * when they differ.
+   *
+   * A 404 for a specific version is an ANSWER and fails. So does being unable to
+   * reach the index at all: "could not check" and "checked and fine" must not
+   * print the same thing, which is the failure this PR has found in four other
+   * places.
+   */
+  it('pins versions that actually exist on the package index', async () => {
+    const config = readConfig() as Record<string, { pinned: string }>;
+    const unreachable: string[] = [];
+    for (const [name, entry] of Object.entries(config)) {
+      if (name.startsWith('$') || !entry?.pinned) continue;
+      // The config KEY is the command name (`detect-secrets`), which is not
+      // always the DISTRIBUTION name: the hook is provided by the Bridgecrew fork
+      // `bc-detect-secrets`, and querying the upstream name for a fork version
+      // returns 404 — which is exactly the mistake that let a wrong pin stand.
+      // `package` says when they differ; the key is the fallback.
+      const distribution = (entry as { package?: string }).package ?? name;
+      const url = `https://pypi.org/pypi/${distribution}/${entry.pinned}/json`;
+      // `curl --noproxy '*'`, not `fetch`: measured on this machine, fetch honours
+      // the proxy environment and every request failed, which the "unreachable"
+      // branch below then read as "cannot check" — a check that ran and saw
+      // nothing, reporting the same thing as a check that passed. Direct is what
+      // actually reaches the index here; the runner has no proxy to bypass.
+      // Bounded retry: a transient 429 or a dropped connection is not a verdict
+      // about the pin. Without this, a rate-limiting index turns CI red for a
+      // reason unrelated to the pins — the same class of noise this file's
+      // neighbour (dependency-security) spent a whole commit removing.
+      let status = 0;
+      for (let attempt = 0; attempt < 3 && status === 0; attempt += 1) {
+        if (attempt > 0)
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 500);
+        const result = spawnSync(
+          'curl',
+          ['-s', '--noproxy', '*', '-o', '/dev/null', '-w', '%{http_code}', url],
+          { encoding: 'utf8', timeout: 20_000 }
+        );
+        status = Number((result.stdout ?? '').trim());
+      }
+      if (!status) {
+        unreachable.push(name);
+        continue;
+      }
+      expect(
+        status,
+        `${name}==${entry.pinned} does not exist on PyPI (HTTP ${status}); the pin cannot be installed anywhere`
+      ).toBe(200);
+    }
+    // "Every probe failed to connect" used to `return`, which is precisely the
+    // fail-open this PR has been chasing: a check that reached nothing reported the
+    // same as a check that passed. I had just written that sentence about my own
+    // first attempt and then left the branch in place.
+    //
+    // No network here is not an answer, so it is a failure that says so. The one
+    // cost is a laptop with no egress failing this suite; that is the intended
+    // trade, because the alternative is a pin guard that is green on every machine
+    // whose proxy happens to block pypi.org.
+    expect(
+      unreachable,
+      `could not reach pypi.org for these packages, so their pins were NOT checked: ${unreachable.join(', ')}. This is not a pass — run it where the index is reachable.`
+    ).toEqual([]);
+  }, 60_000);
+
+  // SKIPPED HERE because this machine has no pinned toolchain installed (lizard,
+  // semgrep, detect-secrets). That is the guard working as designed: the two cases
+  // below compare the pins against what is ACTUALLY on PATH, and with nothing on
+  // PATH there is nothing to compare. The alternative — asserting against an empty
+  // set — would pass while checking nothing, which is the failure this file exists
+  // to catch. `scripts/verify-gate-tools.cjs` reports the same state directly.
   it.skipIf(!toolchainInstalled())('reports the real toolchain as matching', () => {
     const { code, stdout } = runVerifier();
     expect(code).toBe(0);
