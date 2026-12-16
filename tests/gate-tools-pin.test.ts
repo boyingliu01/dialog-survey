@@ -144,16 +144,32 @@ describe('tools/gate-tools.json', () => {
     // that is not a path) falls back to `python3` rather than throwing: this check
     // validates a pin and must not become a test of how the hook was built.
     const interpreter = ((): string => {
-      const raw = hook
-        ? spawnSync('head', ['-1', hook], { encoding: 'utf8' })
-            .stdout.replace(/^#!\s*/, '')
-            .trim()
-        : '';
+      const raw = (
+        hook
+          ? spawnSync('head', ['-1', hook], { encoding: 'utf8' })
+              .stdout.replace(/^#!\s*/, '')
+              .trim()
+          : ''
+      ).trim();
+      // `.trim()` twice on purpose: `#!/bin/sh ` (trailing space) and a
+      // whitespace-only shebang both have to reach the `!raw` branch, or the
+      // guard passes a string that split into empty tokens.
       if (!raw) return 'python3';
-      const [first, ...rest] = raw.split(/\s+/);
-      if (!first || !rest.length) return raw;
-      if (!first.endsWith('env')) return first;
-      return rest.find((word) => !word.startsWith('-')) ?? 'python3';
+      const [first, ...rest] = raw.split(/\s+/).filter(Boolean);
+      if (!first) return 'python3';
+      // `env` exactly, or a path ending in `/env`: `endsWith('env')` alone
+      // misreads `/usr/bin/virtualenv` and `~/.pyenv/.../env` as the command.
+      const isEnv = first === 'env' || first.endsWith('/env');
+      if (!isEnv) return rest.length > 0 ? first : raw;
+      // Inside `env`: skip flags (`-S`, `-u`) AND `NAME=value` assignments, which
+      // `env` accepts before the command. `env -S "python3 -u"` keeps the quoting
+      // inside one token, so the value never looks like an assignment or a flag.
+      const program = rest.find(
+        (word) => !word.startsWith('-') && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)
+      );
+      // A bare `env` with no program names no interpreter; fall back rather than
+      // hand the caller the string "env".
+      return program ?? 'python3';
     })();
     const installed = (pkg: string): boolean =>
       spawnSync(
