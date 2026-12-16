@@ -202,7 +202,11 @@ export class ExportService {
   ) {
     this.reportsDir = reportsDir ?? process.env['REPORTS_DIR'] ?? './reports';
     this.assetsDir = assetsDir ?? process.env['ASSETS_DIR'] ?? './assets/fonts';
-    mkdirSync(this.reportsDir, { recursive: true });
+    try {
+      mkdirSync(this.reportsDir, { recursive: true });
+    } catch (cause) {
+      throw new Error(`Cannot create reports directory: ${this.reportsDir}`, { cause });
+    }
   }
 
   private findLatestReport(interviewId: string) {
