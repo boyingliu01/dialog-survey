@@ -145,7 +145,13 @@ jobs:
               # The hook comes from bc-detect-secrets (Bridgecrew's fork, which
               # checkov requires); installing the upstream distribution at this
               # version would 404, because that name tops out at 1.5.0.
-              out.append(f'{entry.get("package", name)}=={pin}')
+              # Every entry must name its distribution; no fallback to the config
+              # key. Falling back would assume the key IS the distribution name —
+              # the assumption that put a version nobody published into this file.
+              distribution = entry.get('package')
+              if not distribution:
+                  raise SystemExit(f'gate-tools.json has no package for {name}')
+              out.append(f'{distribution}=={pin}')
           print(' '.join(out))
           PY
           )

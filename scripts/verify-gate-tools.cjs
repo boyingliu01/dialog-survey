@@ -25,17 +25,8 @@ const ROOT = join(__dirname, '..');
 // touching the committed file.
 const CONFIG = process.env['GATE_TOOLS_CONFIG'] || join(ROOT, 'tools', 'gate-tools.json');
 
-/** The command each config key is probed through. */
-const PROBES = {
-  lizard: { command: 'lizard', args: ['--version'] },
-  semgrep: { command: 'semgrep', args: ['--version'] },
-  // The command is `detect-secrets-hook`. Which DISTRIBUTION provides it is a
-  // property of the project, not of this script: it lives in
-  // tools/gate-tools.json's `package` field (bc-detect-secrets today) and is read
-  // from there. Duplicating the name here would give the file two places to
-  // disagree — the failure mode this whole change is about.
-  'detect-secrets': { command: 'detect-secrets-hook', args: ['--version'] },
-};
+/** The command each config key is probed through; see scripts/gate-tool-probes.cjs. */
+const { PROBES } = require('./gate-tool-probes.cjs');
 
 /**
  * `lizard --version` prints "1.25.0"; `semgrep --version` prints "1.183.0";

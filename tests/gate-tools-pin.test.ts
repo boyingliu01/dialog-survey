@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -124,21 +125,35 @@ describe('tools/gate-tools.json', () => {
     // run) differs from the command this repo actually invokes, the two cannot be
     // assumed to name the same distribution. `detect-secrets` vs
     // `detect-secrets-hook` is exactly that, and it is what let a wrong pin stand.
-    const probes = readFileSync(SCRIPT, 'utf8');
+    //
+    // PROBES is imported here for the probe side of the pairing: an entry with no
+    // probe is never asked for a version, and a probe with no entry is never
+    // checked. The first version of this test read the table out of the source
+    // with a regex, matched nothing (`detect-secrets` is written quoted because of
+    // the hyphen) and passed while `package` was deleted — a contract test that
+    // reads its subject through a pattern is a decoration, so both sides are
+    // imported now.
+    const { PROBES } = createRequire(import.meta.url)('../scripts/gate-tool-probes.cjs') as {
+      PROBES: Record<string, { command: string; args: string[] }>;
+    };
+    // Every declared pin must have a probe, or it is never verified; every probe
+    // must have a pin, or the gate runs a version nobody chose.
+    expect(
+      Object.keys(config)
+        .filter((k) => !k.startsWith('$') && config[k]?.pinned)
+        .sort(),
+      'tools/gate-tools.json and scripts/gate-tool-probes.cjs disagree about which tools exist'
+    ).toEqual(Object.keys(PROBES).sort());
     for (const [key, entry] of Object.entries(config)) {
       if (key.startsWith('$') || !entry?.pinned) continue;
-      // The probe for this key, read from the verifier rather than restated. The
-      // key is quoted in that table whenever it contains a hyphen, so both forms
-      // have to be accepted — a regex that only matched the bare form silently
-      // skipped the very entry this check exists for (measured: it matched
-      // nothing, and the check passed on a config with `package` deleted).
-      const keyPattern = key.includes('-') ? `'${key}'` : key;
-      const match = new RegExp(`${keyPattern}:\\s*\\{\\s*command:\\s*'([^']+)'`).exec(probes);
-      const command = match?.[1] ?? key;
-      const differs = command !== key;
+      // EVERY entry names its distribution, not only those whose command differs.
+      // The weaker rule ("required when command !== key") still encodes the
+      // assumption that a matching key and command imply a matching distribution —
+      // which is the assumption this whole change removed. Requiring it always
+      // means the CI install and the PyPI check never guess.
       expect(
-        differs ? Boolean(entry.package) : true,
-        `${key} is probed through the command "${command}", which is not its config name — record the distribution that provides it in \`package\`, or the PyPI check and the CI install will query a package that does not provide this version`
+        Boolean(entry.package),
+        `${key} records no \`package\`. Every entry names the distribution that provides its command, even when that name is the same as the config key — otherwise the CI install and the PyPI check fall back to assuming the key is the package and can query a distribution that does not provide this version`
       ).toBe(true);
     }
   });
