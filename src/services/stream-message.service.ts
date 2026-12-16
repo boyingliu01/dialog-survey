@@ -230,27 +230,42 @@ async function deliverAndRecord(
   // No interview id means nothing to attribute the outcome to; the caller cannot
   // produce one for a state that was never persisted.
   if (!interviewId) return;
+  await recordDelivery(repo, {
+    interviewId,
+    content: response,
+    delivered,
+    ...deliveryMessageId(messageId),
+  });
+}
+
+async function recordDelivery(
+  repo: Pick<InterviewStateRepository, 'markAssistantMessageDelivery'>,
+  delivery: { interviewId: string; content: string; delivered: boolean; messageId?: string }
+): Promise<void> {
+  const { interviewId, content, delivered, messageId } = delivery;
   try {
     // Preferred: the id the save handed back. Falling back to the content match
     // keeps the path working for callers that do not know it (the start-signal
     // acknowledgement, which does not persist a row of its own).
     await repo.markAssistantMessageDelivery({
       interviewId,
-      content: response,
+      content,
       delivered,
-      ...(messageId === undefined ? {} : { messageId }),
+      ...deliveryMessageId(messageId),
     });
   } catch (e) {
     // Best-effort on purpose: the reply has already been delivered (or not), and
-    // throwing here would turn a successful send into a failed turn. The row
-    // keeps `delivered = NULL`, which the resend treats as "unknown" and so
-    // re-checks — the conservative direction.
+    // throwing here would turn a successful send into a failed turn.
     warn('Could not record message delivery outcome', {
       interviewId,
       delivered,
       error: e instanceof Error ? e.message : String(e),
     });
   }
+}
+
+function deliveryMessageId(messageId: string | undefined): { messageId?: string } {
+  return messageId === undefined ? {} : { messageId };
 }
 
 async function persistAndFinishTurn(
