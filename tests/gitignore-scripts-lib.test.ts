@@ -16,8 +16,23 @@ import { describe, expect, it } from 'vitest';
  *   exist yet must already be un-ignored.
  */
 describe('.gitignore keeps scripts/lib/ as a directory-level exception', () => {
-  const checkIgnore = (path: string): number =>
-    spawnSync('git', ['check-ignore', '--no-index', path], { encoding: 'utf8' }).status ?? -1;
+  /**
+   * Whether git ignores `path`, as a SEMANTIC answer rather than a raw exit code.
+   *
+   * `check-ignore` exits 0 when ignored, 1 when not, and >1 on its own failure —
+   * so asserting `status === 1` would also accept a crashed subprocess as "not
+   * ignored", which is the answer this test wants and therefore a false pass
+   * (review 2). Distinguishing the two is the whole job.
+   */
+  const isIgnored = (path: string): boolean => {
+    const run = spawnSync('git', ['check-ignore', '--no-index', path], { encoding: 'utf8' });
+    if (run.status !== 0 && run.status !== 1) {
+      throw new Error(
+        `git check-ignore failed on ${path}: status ${String(run.status)} ${run.stderr ?? ''}`
+      );
+    }
+    return run.status === 0;
+  };
 
   // Both assertions read the REPOSITORY, which git serves from a lock-free read —
   // so a transient non-0/non-1 status means the subprocess failed, not that the
@@ -29,19 +44,16 @@ describe('.gitignore keeps scripts/lib/ as a directory-level exception', () => {
     // `--no-index` on purpose: plain `check-ignore` consults the index, so a
     // TRACKED file comes back clean whether or not the pattern matches — which
     // is the vacuous check that let the original defect look fixed.
-    const status = checkIgnore('scripts/lib/not-yet-created.mjs');
     expect(
-      status === 0 ? 'ignored' : 'not ignored',
+      isIgnored('scripts/lib/not-yet-created.mjs'),
       'scripts/lib/ is ignored again: a new helper there would never be committed, ' +
         'and every local test would still pass'
-    ).toBe('not ignored');
+    ).toBe(false);
   });
 
   it('still ignores the Python lib/ directory the rule was written for', () => {
     // The negation must be narrow. If it accidentally re-included every `lib/`,
     // the Python rule it exists to express would stop working.
-    expect(checkIgnore('lib/some-python-package/module.py') === 0 ? 'ignored' : 'not ignored').toBe(
-      'ignored'
-    );
+    expect(isIgnored('lib/some-python-package/module.py')).toBe(true);
   });
 });
