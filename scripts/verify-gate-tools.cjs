@@ -171,6 +171,9 @@ function compareVersions(a, b) {
  * (install it / fix the config / the tool printed something unexpected).
  */
 const UNUSABLE_STATUSES = {
+  'no-package': () =>
+    'records no `package`: every entry names the distribution that provides its command, ' +
+    'even when that name equals the config key — otherwise the pin cannot be checked against a real package',
   missing: () => 'not installed',
   unprobeable: () => 'no probe defined',
   unparseable: (actual) => `could not parse a version from "${actual.detail}"`,
@@ -269,7 +272,12 @@ function loadConfig() {
 /** Probe and judge every declared tool. */
 function judgeAll(config, names) {
   return names.map((name) => {
-    const actual = probe(name, config[name]?.package);
+    // A missing `package` is a configuration error here too, not only in CI
+    // (review AR-01): without it a laptop silently assumed the config key named
+    // the distribution while CI refused the same file. Checked at this level so
+    // `probe` keeps describing one thing and stays under Gate 3's ratchet.
+    const packageName = config[name]?.package;
+    const actual = packageName ? probe(name, packageName) : { name, status: 'no-package' };
     return { name, expected: config[name].pinned, ...actual, ...judge(config[name], actual) };
   });
 }
