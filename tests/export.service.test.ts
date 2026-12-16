@@ -63,9 +63,15 @@ describe('ExportService', () => {
     const file = join(tmpDir, 'not-a-directory');
     writeFileSync(file, 'file');
     const reportsDir = join(file, 'reports');
-    expect(() => new ExportService(mockPrisma as unknown as PrismaClient, reportsDir)).toThrow(
-      `Cannot create reports directory: ${reportsDir}`
-    );
+    try {
+      new ExportService(mockPrisma as unknown as PrismaClient, reportsDir);
+      throw new Error('expected ExportService construction to fail');
+    } catch (error) {
+      expect(error).toMatchObject({
+        message: `Cannot create reports directory: ${reportsDir}`,
+        cause: { code: 'ENOTDIR' },
+      });
+    }
   });
 
   afterEach(() => {
