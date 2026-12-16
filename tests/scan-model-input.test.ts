@@ -18,7 +18,10 @@ function scan(scannerExit?: number) {
   // Stub only the external process so this test does not require gitleaks on PATH.
   if (scannerExit !== undefined) {
     const executable = join(dir, 'gitleaks');
-    writeFileSync(executable, `#!/bin/bash\nexit ${scannerExit}\n`);
+    writeFileSync(
+      executable,
+      `#!/bin/bash\nif [[ ${scannerExit} != 3 ]]; then\n  while [[ $# -gt 0 ]]; do\n    if [[ "$1" == --report-path ]]; then printf '[]' > "$2"; shift; fi\n    shift\n  done\nfi\nexit ${scannerExit === 3 ? 0 : scannerExit}\n`
+    );
     chmodSync(executable, 0o755);
   }
   // The wrapper needs coreutils, but not a system-installed gitleaks. For the
@@ -44,6 +47,10 @@ describe('model input scan', () => {
     const result = scan();
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('gitleaks unavailable');
+  });
+
+  it('blocks a successful process with no scan report', () => {
+    expect(scan(3).status).toBe(2);
   });
 
   it('blocks scanner errors', () => {
