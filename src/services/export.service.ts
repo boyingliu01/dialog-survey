@@ -247,12 +247,16 @@ export class ExportService {
 
     const html = this.renderPdfHtml(interview, report, inviteeInfo);
     const executablePath = process.env['PLAYWRIGHT_EXECUTABLE_PATH'] || undefined;
-    let launchOpts: Record<string, unknown> = {};
-    if (executablePath) {
-      launchOpts = { executablePath };
-    }
+    return this.writePdfWithBrowser(html, interviewId, executablePath);
+  }
+
+  private async writePdfWithBrowser(
+    html: string,
+    interviewId: string,
+    executablePath: string | undefined
+  ): Promise<string> {
     const { chromium } = await loadPlaywright();
-    const browser = await chromium.launch(launchOpts);
+    const browser = await chromium.launch(executablePath ? { executablePath } : {});
     try {
       const page = await browser.newPage();
       await page.setContent(html, { waitUntil: 'networkidle' });
@@ -366,6 +370,20 @@ export class ExportService {
          </div>`;
   }
 
+  private renderDialogRows(messages: Array<{ role: string; content: string }>): string {
+    return messages
+      .map((message) => {
+        const isBot = message.role === 'assistant';
+        const roleLabel = isBot ? '🤖 机器人' : '👤 受访者';
+        const bgColor = isBot ? '#f0f7ff' : '#fff';
+        return `<tr>
+          <td style="border:1px solid #ccc;padding:6px;vertical-align:top;width:80px;background:${bgColor}"><strong>${roleLabel}</strong></td>
+          <td style="border:1px solid #ccc;padding:6px;background:${bgColor}">${this.escapeHtml(message.content).replace(/\n/g, '<br>')}</td>
+        </tr>`;
+      })
+      .join('\n');
+  }
+
   private renderPdfHtml(
     interview: {
       userId: string;
@@ -398,23 +416,22 @@ export class ExportService {
     }
     headerParts.push(`状态: ${this.escapeHtml(interview.status)}`);
 
-    const dialogRows = interview.messages
-      .map((m) => {
-        const isBot = m.role === 'assistant';
-        const roleLabel = isBot ? '🤖 机器人' : '👤 受访者';
-        const bgColor = isBot ? '#f0f7ff' : '#fff';
-        return `<tr>
-          <td style="border:1px solid #ccc;padding:6px;vertical-align:top;width:80px;background:${bgColor}"><strong>${roleLabel}</strong></td>
-          <td style="border:1px solid #ccc;padding:6px;background:${bgColor}">${this.escapeHtml(m.content).replace(/\n/g, '<br>')}</td>
-        </tr>`;
-      })
-      .join('\n');
+    const dialogRows = this.renderDialogRows(interview.messages);
 
     const reportHtml = this.renderReportSection(report);
 
+    return this.renderPdfDocument(displayName, fontFaceCss, headerParts, dialogRows, reportHtml);
+  }
+
+  private renderPdfDocument(
+    displayName: string,
+    fontFaceCss: string,
+    headerParts: string[],
+    dialogRows: string,
+    reportHtml: string
+  ): string {
     return `<!DOCTYPE html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><title>访谈报告 - ${this.escapeHtml(displayName)}</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>访谈报告 - ${this.escapeHtml(displayName)}</title>
 <style>
   ${fontFaceCss}
   h1 { font-size: 18px; margin-bottom: 4px; }
@@ -425,7 +442,6 @@ export class ExportService {
 <body>
   <h1>访谈报告</h1>
   <p style="color:#666">${headerParts.join(' | ')}</p>
-
   <h2>访谈对话记录</h2>
   <table>
     <thead><tr>
@@ -434,10 +450,8 @@ export class ExportService {
     </tr></thead>
     <tbody>${dialogRows}</tbody>
   </table>
-
   ${reportHtml}
-</body>
-</html>`;
+</body></html>`;
   }
 
   private translateSentiment(sentiment: string): string {
