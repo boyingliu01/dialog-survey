@@ -27,18 +27,14 @@ const CONFIG = process.env['GATE_TOOLS_CONFIG'] || join(ROOT, 'tools', 'gate-too
 
 /** The command each config key is probed through. */
 const PROBES = {
-  lizard: { command: 'lizard', args: ['--version'], package: 'lizard' },
-  semgrep: { command: 'semgrep', args: ['--version'], package: 'semgrep' },
-  // The command is `detect-secrets-hook`, but the DISTRIBUTION that provides it
-  // here is bc-detect-secrets (Bridgecrew's fork), which checkov 3.4.15 requires
-  // by exact version. Both distributions install a module named `detect_secrets`,
-  // so only one can be present per interpreter — asking pip about
-  // "detect-secrets" would find nothing and report the tool as unverifiable.
-  'detect-secrets': {
-    command: 'detect-secrets-hook',
-    args: ['--version'],
-    package: 'bc-detect-secrets',
-  },
+  lizard: { command: 'lizard', args: ['--version'] },
+  semgrep: { command: 'semgrep', args: ['--version'] },
+  // The command is `detect-secrets-hook`. Which DISTRIBUTION provides it is a
+  // property of the project, not of this script: it lives in
+  // tools/gate-tools.json's `package` field (bc-detect-secrets today) and is read
+  // from there. Duplicating the name here would give the file two places to
+  // disagree — the failure mode this whole change is about.
+  'detect-secrets': { command: 'detect-secrets-hook', args: ['--version'] },
 };
 
 /**
@@ -149,7 +145,7 @@ function outputOf(run) {
   return `${run.stdout ?? ''}${run.stderr ?? ''}`;
 }
 
-function probe(name) {
+function probe(name, packageName) {
   const spec = PROBES[name];
   if (!spec) return { name, status: 'unprobeable' };
   const run = spawnSync(spec.command, spec.args, { encoding: 'utf8' });
@@ -157,7 +153,9 @@ function probe(name) {
   // output is still worth reading, because some tools warn and proceed.
   if (run.error) return { name, status: 'missing', detail: run.error.message };
   const version = extractVersion(outputOf(run));
-  const pipVersion = comparablePipVersion(name, spec.package);
+  // `package` comes from the config entry (probe's caller); PROBES knows only how
+  // to ASK a tool its version.
+  const pipVersion = comparablePipVersion(name, packageName);
   if (version) return { name, status: 'found', version, pipVersion };
   return { name, status: 'unparseable', detail: (run.stdout ?? '').trim() };
 }
@@ -280,7 +278,7 @@ function loadConfig() {
 /** Probe and judge every declared tool. */
 function judgeAll(config, names) {
   return names.map((name) => {
-    const actual = probe(name);
+    const actual = probe(name, config[name]?.package);
     return { name, expected: config[name].pinned, ...actual, ...judge(config[name], actual) };
   });
 }
