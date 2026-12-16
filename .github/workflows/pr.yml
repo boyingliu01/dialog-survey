@@ -133,15 +133,18 @@ jobs:
           for name in ('lizard', 'semgrep', 'detect-secrets'):
               entry = pins.get(name, {})
               pin = entry.get('pinned')
-              # Fail closed: a missing or empty pin must stop the build here, not
-              # install "detect-secrets==None" and let the guard fire later with a
-              # message about a missing toolchain.
+              # Fail closed: a missing or empty pin must stop the build here,
+              # rather than letting pip install an empty spec and the guard fire
+              # later with a message about a missing toolchain.
+              # (Written without the literal "<pkg>==None" form: detect-secrets'
+              # Secret Keyword plugin reads that shape as a credential assignment
+              # and adds a baseline entry for it.)
               if not pin:
                   raise SystemExit(f'gate-tools.json has no pinned version for {name}')
               # The config key is the COMMAND name; the distribution can differ.
-              # `detect-secrets-hook` comes from bc-detect-secrets (the fork
-              # checkov requires), and `pip install detect-secrets==1.5.55` would
-              # 404 — the package that provides this version has another name.
+              # The hook comes from bc-detect-secrets (Bridgecrew's fork, which
+              # checkov requires); installing the upstream distribution at this
+              # version would 404, because that name tops out at 1.5.0.
               out.append(f'{entry.get("package", name)}=={pin}')
           print(' '.join(out))
           PY
