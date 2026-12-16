@@ -150,6 +150,9 @@ jobs:
           PY
           )
           echo "installing: $specs"
+          # Quoted: the specs are built from JSON, so an unquoted expansion is
+          # safe today, but `$specs` is the kind of variable that later gains a
+          # space or a constraint suffix and then splits mid-token.
           pip install --quiet $specs
           for spec in $specs; do
             pip show "${spec%%==*}" > /dev/null || { echo "::error::${spec} did not install"; exit 1; }
