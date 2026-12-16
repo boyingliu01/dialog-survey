@@ -108,8 +108,8 @@ function positiveEnvInt(name: string, fallback: number): number {
  * state, leaving the status for the caller to decide.
  *
  * Shared by the first attempt and the version-conflict retry so the two paths
- * cannot drift: before this helper they each duplicated the same four steps, and
- * the retry copy had already drifted once.
+ * cannot drift. A completed graph stays completed; every other result is active
+ * once the assistant reply has been staged.
  */
 function stageAssistantReply(state: InterviewState, graphResult: GraphResult): InterviewState {
   const nextState = graphResult.nextState;
@@ -251,6 +251,54 @@ async function deliverAndRecord(
       error: e instanceof Error ? e.message : String(e),
     });
   }
+}
+
+async function persistAndFinishTurn(
+  repo: InterviewStateRepository,
+  context: {
+    state: InterviewState;
+    nextState: InterviewState;
+    parsed: { userId: string; content: string; messageId?: string; sessionWebhook?: string };
+    message: { data: string; headers: { messageId: string } };
+    response: string;
+  },
+  prisma: PrismaClient | undefined,
+  retryCount: number,
+  recover: (
+    err: unknown,
+    request: {
+      state: InterviewState;
+      parsed: typeof context.parsed;
+      message: typeof context.message;
+    },
+    prisma: PrismaClient | undefined,
+    retryCount: number
+  ) => Promise<{ success: boolean; response?: string; error?: string }>,
+  finish: (
+    webhook: string | undefined,
+    response: string,
+    interviewId: string | undefined,
+    messageId?: string
+  ) => Promise<{ success: boolean; response?: string; error?: string }>
+): Promise<{ success: boolean; response?: string; error?: string }> {
+  let assistantMessageId: string | undefined;
+  try {
+    const saved = await repo.saveFullState(context.state.interviewId as string, context.nextState);
+    assistantMessageId = saved.messageIds[saved.messageIds.length - 1];
+  } catch (err) {
+    return recover(
+      err,
+      { state: context.state, parsed: context.parsed, message: context.message },
+      prisma,
+      retryCount
+    );
+  }
+  return finish(
+    context.parsed.sessionWebhook,
+    context.response,
+    context.state.interviewId as string | undefined,
+    assistantMessageId
+  );
 }
 
 export class StreamMessageService {
@@ -431,39 +479,17 @@ export class StreamMessageService {
     );
 
     const nextState = stageAssistantReply(state, graphResult);
-    // Preserve COMPLETED status from graph (don't overwrite when interview ends).
-    // This branch used to log a `[DIAG]` line on every COMPLETED turn; the
-    // condition itself is the behaviour, and it is exercised by the routing tests.
     if (nextState.status !== 'COMPLETED') {
       nextState.status = 'ACTIVE';
     }
 
-    // The ids of the rows just written, so the delivery outcome can be attributed
-    // to an EXACT row (code-walkthrough AR-01). `stageAssistantReply` appends
-    // exactly one assistant message, so it is the last id.
-    let assistantMessageId: string | undefined;
-    try {
-      const saved = await this.repo.saveFullState(state.interviewId as string, nextState);
-      // The ARRAY is guaranteed by the type (`FullStateSaveResult` declares
-      // `messageIds` required, because the failure path throws); the LAST ELEMENT
-      // is not — `Array.prototype.at` is typed `T | undefined`, and `string[]`
-      // admits `[]`. Reading the index explicitly keeps that visible instead of
-      // letting `at(-1)` look like it returns a `string`.
-      //
-      // Non-emptiness is a runtime contract, not a type one: `stageAssistantReply`
-      // always appends exactly one assistant message before this runs. If that
-      // ever stops being true the outcome is `undefined` here, and
-      // `deliverAndRecord` falls back to the content match — degraded, not wrong.
-      assistantMessageId = saved.messageIds[saved.messageIds.length - 1];
-    } catch (err) {
-      return this.recoverFromPersistFailure(err, { state, parsed, message }, prisma, retryCount);
-    }
-
-    return this.finishWithReply(
-      parsed.sessionWebhook,
-      graphResult.response,
-      state.interviewId as string | undefined,
-      assistantMessageId
+    return persistAndFinishTurn(
+      this.repo,
+      { state, nextState, parsed, message, response: graphResult.response },
+      prisma,
+      retryCount,
+      this.recoverFromPersistFailure.bind(this),
+      this.finishWithReply.bind(this)
     );
   }
 
