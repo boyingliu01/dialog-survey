@@ -105,6 +105,58 @@ function toolchainInstalled(): boolean {
 
 describe('tools/gate-tools.json', () => {
   /**
+   * Two distributions must never claim the same module.
+   *
+   * `bc-detect-secrets` (the fork) and upstream `detect-secrets` both install a
+   * module named `detect_secrets`, so whichever pip installs last silently wins
+   * and the pin starts describing a package that is not the one running. The pin
+   * file records `bc-detect-secrets` precisely because checkov requires the fork;
+   * this asserts the environment has not been given the other one as well.
+   *
+   * Advisory rather than fatal when the environment has neither (a bare checkout):
+   * the assertion is about not having BOTH.
+   */
+  it('does not let two distributions own the same module', () => {
+    // Upstream `detect-secrets` and the fork `bc-detect-secrets` BOTH install a
+    // module named `detect_secrets`, so pip's last install silently wins and the
+    // pin starts describing a package that is not the one running. The pin file
+    // names the fork because checkov requires it; this asserts the environment has
+    // not also been given the upstream distribution.
+    //
+    // Scoped to the collision the project actually has. A general "these two
+    // packages share a module" detector needs the wheel metadata for both, which
+    // is a different tool; what matters here is that this specific pair stays
+    // exclusive, and that is checkable with one import.
+    // Ask the interpreter that RUNS the hook, not whatever `python3` means on
+    // PATH. Measured here: the hook's shebang is python3.14, which has only the
+    // fork; python3.10 on PATH has BOTH (detect-secrets 1.5.0 and
+    // bc-detect-secrets 1.5.52) and is not used by any gate. Asserting against
+    // the wrong interpreter would fail on a machine whose gates are fine.
+    const hook = spawnSync('sh', ['-c', 'command -v detect-secrets-hook'], {
+      encoding: 'utf8',
+    }).stdout.trim();
+    const interpreter = hook
+      ? spawnSync('head', ['-1', hook], { encoding: 'utf8' })
+          .stdout.replace(/^#!\s*/, '')
+          .trim()
+      : 'python3';
+    const installed = (pkg: string): boolean =>
+      spawnSync(
+        interpreter,
+        ['-c', `import importlib.metadata as m; m.version(${JSON.stringify(pkg)})`],
+        {
+          encoding: 'utf8',
+        }
+      ).status === 0;
+
+    const present = ['detect-secrets', 'bc-detect-secrets'].filter(installed);
+    expect(
+      present.length,
+      `${present.join(' and ')} both install a module called detect_secrets; only one can be present, so a pin naming one cannot be verified against an environment running the other`
+    ).toBeLessThan(2);
+  });
+
+  /**
    * `package` is not optional for a tool whose command name is not its
    * distribution name.
    *
