@@ -5,3 +5,6 @@
 # `scripts/verify-font-asset.mjs` fails the Docker build when that happens, and
 # CI checks the font out with `lfs: true`.
 assets/fonts/*.otf filter=lfs diff=lfs merge=lfs -text
+# This fixture is deliberately a pointer literal, not an LFS object: the font CI
+# negative-control must copy these exact bytes even if LFS patterns are broadened.
+tests/fixtures/font-lfs-pointer.otf -filter -diff -merge text
