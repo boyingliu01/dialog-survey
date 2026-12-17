@@ -102,7 +102,9 @@ jobs:
           pointer="$RUNNER_TEMP/font-lfs-pointer.otf"
           output="$RUNNER_TEMP/font-pointer-check.out"
           trap 'rm -f "$pointer" "$output"' EXIT
-          cp tests/fixtures/font-lfs-pointer.otf "$pointer"
+          # Generate the pointer at runtime: committing pointer-literal bytes makes
+          # git-lfs reference an oid that cannot exist in storage (GH008).
+          printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 1\n' 0 > "$pointer"
           set +e
           node scripts/verify-font-asset.mjs "$pointer" > "$output" 2>&1
           status=$?

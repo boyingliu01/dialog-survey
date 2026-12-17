@@ -1,5 +1,6 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -25,7 +26,11 @@ const workflow = parse(readFileSync(join(root, '.github/workflows/pr.yml'), 'utf
   jobs: Record<string, Job>;
 };
 const verifier = join(root, 'scripts/verify-font-asset.mjs');
-const pointerFixture = join(root, 'tests/fixtures/font-lfs-pointer.otf');
+/** The pointer bytes the verifier must reject; written per test, never committed. */
+const POINTER_TEXT = `version https://git-lfs.github.com/spec/v1
+oid sha256:${'0'.repeat(64)}
+size 1
+`;
 
 function fontJob(): Job {
   const job = workflow.jobs['font-asset-check'];
@@ -34,20 +39,6 @@ function fontJob(): Job {
 }
 
 describe('font asset CI gate', () => {
-  it('keeps the synthetic pointer fixture out of Git LFS filters', () => {
-    // If a later broad `*.otf filter=lfs` pattern catches this fixture, lfs:true
-    // checkout would try to smudge its deliberately fake oid and the negative
-    // control would fail for the wrong reason (or stop testing pointer rejection).
-    const attributes = execFileSync(
-      'git',
-      ['check-attr', 'filter', 'diff', 'merge', '--', 'tests/fixtures/font-lfs-pointer.otf'],
-      { encoding: 'utf8' }
-    );
-    expect(attributes).toContain('filter: unset');
-    expect(attributes).toContain('diff: unset');
-    expect(attributes).toContain('merge: unset');
-  });
-
   it('runs as a blocking job on PRs and pushes', () => {
     expect(workflow.on).toHaveProperty('pull_request');
     expect(workflow.on).toHaveProperty('push');
@@ -74,14 +65,19 @@ describe('font asset CI gate', () => {
     expect(steps.some((s) => s.run?.trim() === 'node scripts/verify-font-asset.mjs')).toBe(true);
   });
 
-  it('rejects the committed synthetic pointer through the real verifier', () => {
-    const pointer = readFileSync(pointerFixture, 'utf8');
-    expect(pointer).toContain('version https://git-lfs.github.com/spec/v1');
-    const result = spawnSync(process.execPath, [verifier, pointerFixture], { encoding: 'utf8' });
-    expect(result.error).toBeUndefined();
-    expect(result.status).toBe(1);
-    // Exit code is the contract; do not couple the CI gate to a diagnostic string.
-    expect(result.stderr).toContain('FAILED:');
+  it('rejects a generated LFS pointer through the real verifier', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'font-pointer-'));
+    try {
+      const pointer = join(dir, 'pointer.otf');
+      writeFileSync(pointer, POINTER_TEXT);
+      const result = spawnSync(process.execPath, [verifier, pointer], { encoding: 'utf8' });
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      // Exit code is the contract; do not couple the CI gate to a diagnostic string.
+      expect(result.stderr).toContain('FAILED:');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('binds positive verification to the committed LFS object', () => {
@@ -105,7 +101,7 @@ describe('font asset CI gate', () => {
     const reverse = fontJob().steps.find((s) =>
       s.run?.includes('verify-font-asset.mjs "$pointer"')
     )?.run;
-    expect(reverse).toContain('tests/fixtures/font-lfs-pointer.otf');
+    expect(reverse).toContain("printf 'version https://git-lfs.github.com/spec/v1");
     expect(reverse).toContain('node scripts/verify-font-asset.mjs "$pointer"');
     expect(reverse).toContain('"$status" -ne 1');
     expect(reverse).toContain('trap ');
