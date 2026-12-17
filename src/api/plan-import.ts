@@ -668,6 +668,11 @@ export function registerPlanImportRoutes(
   fastify: FastifyInstance,
   deps: PlanImportRouteDeps
 ): void {
+  registerImportPreviewRoute(fastify, deps);
+  registerImportCommitRoute(fastify, deps);
+}
+
+function registerImportPreviewRoute(fastify: FastifyInstance, deps: PlanImportRouteDeps): void {
   fastify.post(
     '/api/plans/:id/import-preview',
     { preHandler: deps.browserPlanMutationGuard },
@@ -715,7 +720,9 @@ export function registerPlanImportRoutes(
       };
     }
   );
+}
 
+function registerImportCommitRoute(fastify: FastifyInstance, deps: PlanImportRouteDeps): void {
   fastify.post(
     '/api/plans/:id/import-commit',
     { preHandler: deps.browserPlanMutationGuard },

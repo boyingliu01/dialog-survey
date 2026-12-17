@@ -108,8 +108,8 @@ function positiveEnvInt(name: string, fallback: number): number {
  * state, leaving the status for the caller to decide.
  *
  * Shared by the first attempt and the version-conflict retry so the two paths
- * cannot drift: before this helper they each duplicated the same four steps, and
- * the retry copy had already drifted once.
+ * cannot drift. A completed graph stays completed; every other result is active
+ * once the assistant reply has been staged.
  */
 function stageAssistantReply(state: InterviewState, graphResult: GraphResult): InterviewState {
   const nextState = graphResult.nextState;
@@ -230,21 +230,32 @@ async function deliverAndRecord(
   // No interview id means nothing to attribute the outcome to; the caller cannot
   // produce one for a state that was never persisted.
   if (!interviewId) return;
+  await recordDelivery(repo, {
+    interviewId,
+    content: response,
+    delivered,
+    ...deliveryMessageId(messageId),
+  });
+}
+
+async function recordDelivery(
+  repo: Pick<InterviewStateRepository, 'markAssistantMessageDelivery'>,
+  delivery: { interviewId: string; content: string; delivered: boolean; messageId?: string }
+): Promise<void> {
+  const { interviewId, content, delivered, messageId } = delivery;
   try {
     // Preferred: the id the save handed back. Falling back to the content match
     // keeps the path working for callers that do not know it (the start-signal
     // acknowledgement, which does not persist a row of its own).
     await repo.markAssistantMessageDelivery({
       interviewId,
-      content: response,
+      content,
       delivered,
-      ...(messageId === undefined ? {} : { messageId }),
+      ...deliveryMessageId(messageId),
     });
   } catch (e) {
     // Best-effort on purpose: the reply has already been delivered (or not), and
-    // throwing here would turn a successful send into a failed turn. The row
-    // keeps `delivered = NULL`, which the resend treats as "unknown" and so
-    // re-checks — the conservative direction.
+    // throwing here would turn a successful send into a failed turn.
     warn('Could not record message delivery outcome', {
       interviewId,
       delivered,
@@ -252,6 +263,19 @@ async function deliverAndRecord(
     });
   }
 }
+
+function deliveryMessageId(messageId: string | undefined): { messageId?: string } {
+  return messageId === undefined ? {} : { messageId };
+}
+
+type TurnReply = { success: boolean; response?: string; error?: string };
+type TurnContext = {
+  state: InterviewState;
+  nextState: InterviewState;
+  parsed: { userId: string; content: string; messageId?: string; sessionWebhook?: string };
+  message: { data: string; headers: { messageId: string } };
+  response: string;
+};
 
 export class StreamMessageService {
   private repo: InterviewStateRepository;
@@ -431,38 +455,41 @@ export class StreamMessageService {
     );
 
     const nextState = stageAssistantReply(state, graphResult);
-    // Preserve COMPLETED status from graph (don't overwrite when interview ends).
-    // This branch used to log a `[DIAG]` line on every COMPLETED turn; the
-    // condition itself is the behaviour, and it is exercised by the routing tests.
     if (nextState.status !== 'COMPLETED') {
       nextState.status = 'ACTIVE';
     }
 
-    // The ids of the rows just written, so the delivery outcome can be attributed
-    // to an EXACT row (code-walkthrough AR-01). `stageAssistantReply` appends
-    // exactly one assistant message, so it is the last id.
+    return this.persistAndFinishTurn(
+      { state, nextState, parsed, message, response: graphResult.response },
+      prisma,
+      retryCount
+    );
+  }
+
+  private async persistAndFinishTurn(
+    context: TurnContext,
+    prisma: PrismaClient | undefined,
+    retryCount: number
+  ): Promise<TurnReply> {
     let assistantMessageId: string | undefined;
     try {
-      const saved = await this.repo.saveFullState(state.interviewId as string, nextState);
-      // The ARRAY is guaranteed by the type (`FullStateSaveResult` declares
-      // `messageIds` required, because the failure path throws); the LAST ELEMENT
-      // is not — `Array.prototype.at` is typed `T | undefined`, and `string[]`
-      // admits `[]`. Reading the index explicitly keeps that visible instead of
-      // letting `at(-1)` look like it returns a `string`.
-      //
-      // Non-emptiness is a runtime contract, not a type one: `stageAssistantReply`
-      // always appends exactly one assistant message before this runs. If that
-      // ever stops being true the outcome is `undefined` here, and
-      // `deliverAndRecord` falls back to the content match — degraded, not wrong.
+      const saved = await this.repo.saveFullState(
+        context.state.interviewId as string,
+        context.nextState
+      );
       assistantMessageId = saved.messageIds[saved.messageIds.length - 1];
     } catch (err) {
-      return this.recoverFromPersistFailure(err, { state, parsed, message }, prisma, retryCount);
+      return this.recoverFromPersistFailure(
+        err,
+        { state: context.state, parsed: context.parsed, message: context.message },
+        prisma,
+        retryCount
+      );
     }
-
     return this.finishWithReply(
-      parsed.sessionWebhook,
-      graphResult.response,
-      state.interviewId as string | undefined,
+      context.parsed.sessionWebhook,
+      context.response,
+      context.state.interviewId as string | undefined,
       assistantMessageId
     );
   }

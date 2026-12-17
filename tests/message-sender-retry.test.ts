@@ -124,6 +124,15 @@ describe('DingTalkMessageSender', () => {
       expect(message).toContain('upstream boom');
     });
 
+    it('reports a network rejection as a batch failure', async () => {
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'));
+
+      const result = await new DingTalkMessageSender().sendTextMessage(['u1'], 'hello');
+
+      expect(result.successCount).toBe(0);
+      expect(result.failedUserIds).toEqual(['u1']);
+      expect(result.errors?.[0].error).toContain('Network request failed: network down');
+    });
     it('reports a 2xx whose body is not JSON as a failure, not an escape', async () => {
       const badJson = {
         ok: true,

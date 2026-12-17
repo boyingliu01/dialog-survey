@@ -231,6 +231,17 @@ describe('DingTalkStreamClient — Single Chat', () => {
     expect(result.error).toContain('robotCode');
   });
 
+  it('should return an error when the batch-send request rejects', async () => {
+    global.fetch = vi.fn(() =>
+      Promise.reject(new Error('network down'))
+    ) as unknown as typeof fetch;
+
+    const client = new DingTalkStreamClient(mockConfig);
+    const result = await client.sendSingleChatText('user-123', 'Hello', 'test-token');
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('network down');
+  });
   it('should return error on API failure', async () => {
     global.fetch = vi.fn(() =>
       Promise.resolve({

@@ -34,6 +34,89 @@ permissions:
   security-events: write
 
 jobs:
+  font-asset-check:
+    name: Font Asset (LFS bytes present)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Verify checked-out font matches the committed LFS object
+        run: |
+          set -euo pipefail
+          font=assets/fonts/NotoSansCJKsc-Regular.otf
+          pointer_oid=$(git show HEAD:$font | sed -n 's/^oid sha256://p')
+          pointer_size=$(git show HEAD:$font | sed -n 's/^size //p')
+          if [[ ! "$pointer_oid" =~ ^[0-9a-f]{64}$ || ! "$pointer_size" =~ ^[0-9]+$ ]]; then
+            echo "Committed font path does not contain a valid Git LFS pointer"
+            exit 1
+          fi
+          if [ ! -f "$font" ]; then
+            echo "LFS checkout did not materialize $font"
+            exit 1
+          fi
+          actual_size=$(wc -c < "$font" | tr -d '[:space:]')
+          if [ "$actual_size" != "$pointer_size" ]; then
+            echo "LFS font size mismatch: expected $pointer_size, got $actual_size"
+            exit 1
+          fi
+          actual_oid=$(sha256sum "$font" | awk '{print $1}')
+          if [ "$pointer_oid" != "$actual_oid" ]; then
+            echo "LFS font oid mismatch: expected $pointer_oid, got $actual_oid"
+            exit 1
+          fi
+
+      - name: Verify checked-out font bytes
+        run: node scripts/verify-font-asset.mjs
+
+      - name: Verify rejection of a truncated or non-font file
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/font-invalid"
+          output="$RUNNER_TEMP/font-invalid.out"
+          trap 'rm -f "$scratch" "$output"' EXIT
+          # Exactly MIN_FONT_BYTES: passes the size floor, fails the magic check,
+          # so the negative control exercises the real font-content rejection.
+          head -c 1048576 /dev/urandom > "$scratch"
+          # Capture the verifier status immediately, before any other command.
+          set +e
+          node scripts/verify-font-asset.mjs "$scratch" > "$output" 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ] || ! grep -q 'does not start with an OpenType/TrueType magic number' "$output"; then
+            cat "$output"
+            echo "Expected the verifier to reject invalid font bytes with exit 1, got $status"
+            exit 1
+          fi
+
+      - name: Verify rejection of an LFS pointer
+        run: |
+          set -euo pipefail
+          pointer="$RUNNER_TEMP/font-lfs-pointer.otf"
+          output="$RUNNER_TEMP/font-pointer-check.out"
+          trap 'rm -f "$pointer" "$output"' EXIT
+          # Generate the pointer at runtime: committing pointer-literal bytes makes
+          # git-lfs reference an oid that cannot exist in storage (GH008).
+          printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 1\n' 0 > "$pointer"
+          set +e
+          node scripts/verify-font-asset.mjs "$pointer" > "$output" 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ] || ! grep -q 'is a Git LFS pointer' "$output"; then
+            cat "$output"
+            echo "Expected the verifier to reject the LFS pointer with exit 1, got $status"
+            exit 1
+          fi
+
   static-analysis:
     name: Static Analysis (Biome + tsc + ast-grep)
     runs-on: ubuntu-latest
@@ -220,7 +303,8 @@ jobs:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: dialog_survey
-          POSTGRES_PASSWORD: drill
+          # Ephemeral, loopback-only runner-local service; run_id avoids a committed reusable password.
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
           POSTGRES_DB: dialog_survey
         ports:
           - 5432:5432
@@ -230,7 +314,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      PGPASSWORD: drill
+      PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
       BACKUP_DIR: /tmp/drill-backups
     steps:
       - uses: actions/checkout@v4
@@ -294,7 +378,7 @@ jobs:
       - name: Run backup.sh
         run: ./scripts/backup.sh
         env:
-          DATABASE_URL: postgres://dialog_survey:drill@127.0.0.1:5432/dialog_survey
+          DATABASE_URL: postgres://dialog_survey:${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/dialog_survey
 
       - name: Corrupt data (simulate the incident)
         run: |
@@ -305,7 +389,7 @@ jobs:
         run: |
           psql -h 127.0.0.1 -U dialog_survey -d postgres -c "CREATE DATABASE dialog_survey_drill;"
           FORCE_RESTORE=1 RESTORE_FORCE_CONFIRM=1 \
-          DATABASE_URL=postgres://dialog_survey:drill@127.0.0.1:5432/dialog_survey_drill \
+          DATABASE_URL=postgres://dialog_survey:${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/dialog_survey_drill \
           ./scripts/restore.sh "${BACKUP_DIR}"/dialog-survey-*.dump
 
       - name: Verify restored data

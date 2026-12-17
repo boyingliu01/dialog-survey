@@ -103,9 +103,21 @@ export async function registerPlanPageRoutes(
   fastify: FastifyInstance,
   opts: AdminRoutesDeps
 ): Promise<void> {
-  const { templateRepo, interviewPlanService, interviewRepo, analyticsService } = opts;
-  const adminMutationGuard = createAdminGuard(fastify);
+  registerPlanForms(fastify, opts);
+  registerPlanDetails(fastify, opts);
+  registerPlanDeletion(fastify, opts.interviewPlanService);
+}
 
+function registerPlanForms(fastify: FastifyInstance, opts: AdminRoutesDeps): void {
+  registerNewPlanForm(fastify, opts.templateRepo);
+  registerEditPlanForm(fastify, opts.templateRepo, opts.interviewPlanService);
+  registerTemplateInfo(fastify, opts.templateRepo);
+}
+
+function registerNewPlanForm(
+  fastify: FastifyInstance,
+  templateRepo: AdminRoutesDeps['templateRepo']
+): void {
   // GET /admin/content/plans/new — HTMX fragment for new plan form
   fastify.get(
     '/admin/content/plans/new',
@@ -119,7 +131,13 @@ export async function registerPlanPageRoutes(
       });
     }
   );
+}
 
+function registerEditPlanForm(
+  fastify: FastifyInstance,
+  templateRepo: AdminRoutesDeps['templateRepo'],
+  interviewPlanService: AdminRoutesDeps['interviewPlanService']
+): void {
   // GET /admin/content/plans/:id/edit — HTMX fragment for edit plan form
   fastify.get(
     '/admin/content/plans/:id/edit',
@@ -137,7 +155,12 @@ export async function registerPlanPageRoutes(
       });
     }
   );
+}
 
+function registerTemplateInfo(
+  fastify: FastifyInstance,
+  templateRepo: AdminRoutesDeps['templateRepo']
+): void {
   // GET /admin/content/templates/:id — the template's detail (info) page.
   // It lives with the plan pages because the tree opens it from a plan row and
   // it renders the same counts the plan detail shows.
@@ -162,7 +185,18 @@ export async function registerPlanPageRoutes(
       });
     }
   );
+}
 
+function registerPlanDetails(fastify: FastifyInstance, opts: AdminRoutesDeps): void {
+  registerPlanDetail(fastify, opts.interviewPlanService, opts.analyticsService);
+  registerAllPlanInterviews(fastify, opts.interviewPlanService, opts.interviewRepo);
+}
+
+function registerPlanDetail(
+  fastify: FastifyInstance,
+  interviewPlanService: AdminRoutesDeps['interviewPlanService'],
+  analyticsService: AdminRoutesDeps['analyticsService']
+): void {
   // GET /admin/content/plans/:id
   fastify.get(
     '/admin/content/plans/:id',
@@ -193,7 +227,13 @@ export async function registerPlanPageRoutes(
       });
     }
   );
+}
 
+function registerAllPlanInterviews(
+  fastify: FastifyInstance,
+  interviewPlanService: AdminRoutesDeps['interviewPlanService'],
+  interviewRepo: AdminRoutesDeps['interviewRepo']
+): void {
   // GET /admin/content/plans/:id/all-interviews
   fastify.get(
     '/admin/content/plans/:id/all-interviews',
@@ -214,7 +254,13 @@ export async function registerPlanPageRoutes(
       });
     }
   );
+}
 
+function registerPlanDeletion(
+  fastify: FastifyInstance,
+  interviewPlanService: AdminRoutesDeps['interviewPlanService']
+): void {
+  const adminMutationGuard = createAdminGuard(fastify);
   // DELETE /admin/api/plans/:id — with `?force=true` the interviews go too
   fastify.delete(
     `${API_PATH}/plans/:id`,

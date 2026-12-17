@@ -87,12 +87,26 @@ async function postAsyncSend(
   token: string
 ): Promise<AsyncSendResponse> {
   const url = `https://oapi.dingtalk.com/topapi/message/corpconversation/asyncsend_v2?access_token=${encodeURIComponent(token)}`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ agent_id: agentId, userid_list: userIds.join(','), msg }),
-  });
-  return await readSendResponse(response);
+  return requestAsyncSend(url, agentId, userIds, msg);
+}
+
+async function requestAsyncSend(
+  url: string,
+  agentId: string,
+  userIds: string[],
+  msg: Record<string, unknown>
+): Promise<AsyncSendResponse> {
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agent_id: agentId, userid_list: userIds.join(','), msg }),
+    });
+    return await readSendResponse(response);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { errcode: -1, errmsg: `Network request failed: ${message}` };
+  }
 }
 
 /**

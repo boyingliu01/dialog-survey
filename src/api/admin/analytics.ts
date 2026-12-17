@@ -21,8 +21,12 @@ export async function registerAnalyticsRoutes(
   fastify: FastifyInstance,
   opts: AdminRoutesDeps
 ): Promise<void> {
-  const { templateRepo, analyticsService, interviewPlanService } = opts;
+  registerAdminTree(fastify, opts);
+  registerDashboard(fastify, opts);
+  registerAnalyticsPages(fastify, opts);
+}
 
+function registerAdminTree(fastify: FastifyInstance, { templateRepo }: AdminRoutesDeps): void {
   // GET /admin — Tree view main entry (new hierarchical UI)
   fastify.get(
     BASE_PATH,
@@ -60,7 +64,9 @@ export async function registerAnalyticsRoutes(
       }
     }
   );
+}
 
+function registerDashboard(fastify: FastifyInstance, { analyticsService }: AdminRoutesDeps): void {
   // GET /admin/content/dashboard — Plan Progress Dashboard (HTMX fragment)
   fastify.get(
     `${BASE_PATH}/content/dashboard`,
@@ -78,7 +84,22 @@ export async function registerAnalyticsRoutes(
       }
     }
   );
+}
 
+function registerAnalyticsPages(
+  fastify: FastifyInstance,
+  { analyticsService, templateRepo, interviewPlanService }: AdminRoutesDeps
+): void {
+  registerAnalyticsPage(fastify, analyticsService, templateRepo, interviewPlanService);
+  registerAnalyticsDataApi(fastify, analyticsService);
+}
+
+function registerAnalyticsPage(
+  fastify: FastifyInstance,
+  analyticsService: AdminRoutesDeps['analyticsService'],
+  templateRepo: AdminRoutesDeps['templateRepo'],
+  interviewPlanService: AdminRoutesDeps['interviewPlanService']
+): void {
   // GET /admin/analytics - Analytics dashboard
   fastify.get(
     `${BASE_PATH}/analytics`,
@@ -109,7 +130,12 @@ export async function registerAnalyticsRoutes(
       }
     }
   );
+}
 
+function registerAnalyticsDataApi(
+  fastify: FastifyInstance,
+  analyticsService: AdminRoutesDeps['analyticsService']
+): void {
   // GET /admin/api/analytics/data - Analytics data API
   fastify.get(
     `${API_PATH}/analytics/data`,

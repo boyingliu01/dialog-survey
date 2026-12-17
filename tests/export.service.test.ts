@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -57,6 +57,21 @@ describe('ExportService', () => {
       join(tmpDir, 'fonts')
     );
     vi.clearAllMocks();
+  });
+
+  it('reports the output directory when directory creation fails', () => {
+    const file = join(tmpDir, 'not-a-directory');
+    writeFileSync(file, 'file');
+    const reportsDir = join(file, 'reports');
+    try {
+      new ExportService(mockPrisma as unknown as PrismaClient, reportsDir);
+      throw new Error('expected ExportService construction to fail');
+    } catch (error) {
+      expect(error).toMatchObject({
+        message: `Cannot create reports directory: ${reportsDir}`,
+        cause: { code: 'ENOTDIR' },
+      });
+    }
   });
 
   afterEach(() => {

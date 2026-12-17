@@ -60,19 +60,27 @@ async function postBatchSend(
   msgParam: string,
   accessToken: string
 ): Promise<{ ok: boolean; status: number; data: BatchSendResponse }> {
-  const response = await fetch(BATCH_SEND_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-acs-dingtalk-access-token': accessToken,
-    },
-    body: JSON.stringify({ robotCode, userIds: [userId], msgKey, msgParam }),
-  });
-  return {
-    ok: response.ok,
-    status: response.status,
-    data: await readBatchSendBody(response),
-  };
+  return requestBatchSend(accessToken, { robotCode, userIds: [userId], msgKey, msgParam });
+}
+
+async function requestBatchSend(
+  accessToken: string,
+  payload: { robotCode: string; userIds: string[]; msgKey: string; msgParam: string }
+): Promise<{ ok: boolean; status: number; data: BatchSendResponse }> {
+  try {
+    const response = await fetch(BATCH_SEND_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-acs-dingtalk-access-token': accessToken,
+      },
+      body: JSON.stringify(payload),
+    });
+    return { ok: response.ok, status: response.status, data: await readBatchSendBody(response) };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, status: 0, data: { message: `Network request failed: ${message}` } };
+  }
 }
 
 /**

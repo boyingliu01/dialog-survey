@@ -22,8 +22,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DATABASE_URL: postgresql://test:test@localhost:5432/dialog_survey_test
-  TEST_DATABASE_URL: postgresql://test:test@localhost:5432/dialog_survey_test
+  DATABASE_URL: postgresql://test:${{ github.run_id }}-${{ github.run_attempt }}@localhost:5432/dialog_survey_test
+  TEST_DATABASE_URL: postgresql://test:${{ github.run_id }}-${{ github.run_attempt }}@localhost:5432/dialog_survey_test
 
 # Least privilege (checkov CKV2_GHA_1). This workflow had no permissions block
 # at all — neither top-level nor per-job — so the token ran at the repository
@@ -41,7 +41,8 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
+          # Ephemeral, loopback-only runner-local service; run_id avoids a committed reusable password.
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
           POSTGRES_DB: dialog_survey_test
         ports:
           - 5432:5432

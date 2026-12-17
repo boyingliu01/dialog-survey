@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { AnalysisService } from '../services/analysis.service.js';
 
@@ -64,18 +64,27 @@ function aggregateReply(result: AggregateResult): AggregateReply {
 }
 
 export async function analysisRoutes(fastify: FastifyInstance, opts: AnalysisRoutesOptions) {
-  const analysisService = opts.analysisService;
+  registerAnalysisCoreRoutes(fastify, opts.analysisService);
+  registerAnalysisReadRoutes(fastify, opts.analysisService);
+  registerAggregateRoutes(fastify, opts.analysisService);
+}
 
+async function analyzeSingle(service: AnalysisService, interviewId: string, reply: FastifyReply) {
+  try {
+    return await service.analyzeInterview(interviewId);
+  } catch (e) {
+    const errorMsg = e instanceof Error ? e.message : 'Unknown error';
+    return reply.status(500).send({ error: errorMsg });
+  }
+}
+
+function registerAnalysisCoreRoutes(
+  fastify: FastifyInstance,
+  analysisService: AnalysisService
+): void {
   fastify.post('/api/analysis/single', async (request, reply) => {
     const { interviewId } = analyzeSingleSchema.parse(request.body);
-
-    try {
-      const result = await analysisService.analyzeInterview(interviewId);
-      return result;
-    } catch (e) {
-      const errorMsg = e instanceof Error ? e.message : 'Unknown error';
-      return reply.status(500).send({ error: errorMsg });
-    }
+    return analyzeSingle(analysisService, interviewId, reply);
   });
 
   fastify.post('/api/analysis/batch', async (request, reply) => {
@@ -99,7 +108,12 @@ export async function analysisRoutes(fastify: FastifyInstance, opts: AnalysisRou
       return reply.status(500).send({ error: errorMsg });
     }
   });
+}
 
+function registerAnalysisReadRoutes(
+  fastify: FastifyInstance,
+  analysisService: AnalysisService
+): void {
   fastify.get('/api/analysis/cluster/:planId', async (request, reply) => {
     const { planId } = request.params as { planId: string };
 
@@ -123,7 +137,9 @@ export async function analysisRoutes(fastify: FastifyInstance, opts: AnalysisRou
 
     return report;
   });
+}
 
+function registerAggregateRoutes(fastify: FastifyInstance, analysisService: AnalysisService): void {
   fastify.post('/api/analysis/aggregate/:planId', async (request, reply) => {
     const { planId } = request.params as { planId: string };
 
