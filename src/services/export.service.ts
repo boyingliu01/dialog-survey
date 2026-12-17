@@ -431,7 +431,8 @@ export class ExportService {
     reportHtml: string
   ): string {
     return `<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>访谈报告 - ${this.escapeHtml(displayName)}</title>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>访谈报告 - ${this.escapeHtml(displayName)}</title>
 <style>
   ${fontFaceCss}
   h1 { font-size: 18px; margin-bottom: 4px; }
@@ -442,6 +443,7 @@ export class ExportService {
 <body>
   <h1>访谈报告</h1>
   <p style="color:#666">${headerParts.join(' | ')}</p>
+
   <h2>访谈对话记录</h2>
   <table>
     <thead><tr>
@@ -450,8 +452,10 @@ export class ExportService {
     </tr></thead>
     <tbody>${dialogRows}</tbody>
   </table>
+
   ${reportHtml}
-</body></html>`;
+</body>
+</html>`;
   }
 
   private translateSentiment(sentiment: string): string {

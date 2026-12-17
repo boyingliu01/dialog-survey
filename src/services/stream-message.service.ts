@@ -268,50 +268,55 @@ function deliveryMessageId(messageId: string | undefined): { messageId?: string 
   return messageId === undefined ? {} : { messageId };
 }
 
+type TurnReply = { success: boolean; response?: string; error?: string };
+type TurnContext = {
+  state: InterviewState;
+  nextState: InterviewState;
+  parsed: { userId: string; content: string; messageId?: string; sessionWebhook?: string };
+  message: { data: string; headers: { messageId: string } };
+  response: string;
+};
+
 async function persistAndFinishTurn(
-  persistence: Pick<InterviewStateRepository, 'saveFullState'>,
-  context: {
-    state: InterviewState;
-    nextState: InterviewState;
-    parsed: { userId: string; content: string; messageId?: string; sessionWebhook?: string };
-    message: { data: string; headers: { messageId: string } };
-    response: string;
+  dependencies: {
+    persistence: Pick<InterviewStateRepository, 'saveFullState'>;
+    prisma: PrismaClient | undefined;
+    retryCount: number;
+    recover: (
+      err: unknown,
+      request: {
+        state: InterviewState;
+        parsed: TurnContext['parsed'];
+        message: TurnContext['message'];
+      },
+      prisma: PrismaClient | undefined,
+      retryCount: number
+    ) => Promise<TurnReply>;
+    finish: (
+      webhook: string | undefined,
+      response: string,
+      interviewId: string | undefined,
+      messageId?: string
+    ) => Promise<TurnReply>;
   },
-  prisma: PrismaClient | undefined,
-  retryCount: number,
-  recover: (
-    err: unknown,
-    request: {
-      state: InterviewState;
-      parsed: typeof context.parsed;
-      message: typeof context.message;
-    },
-    prisma: PrismaClient | undefined,
-    retryCount: number
-  ) => Promise<{ success: boolean; response?: string; error?: string }>,
-  finish: (
-    webhook: string | undefined,
-    response: string,
-    interviewId: string | undefined,
-    messageId?: string
-  ) => Promise<{ success: boolean; response?: string; error?: string }>
-): Promise<{ success: boolean; response?: string; error?: string }> {
+  context: TurnContext
+): Promise<TurnReply> {
   let assistantMessageId: string | undefined;
   try {
-    const saved = await persistence.saveFullState(
+    const saved = await dependencies.persistence.saveFullState(
       context.state.interviewId as string,
       context.nextState
     );
     assistantMessageId = saved.messageIds[saved.messageIds.length - 1];
   } catch (err) {
-    return recover(
+    return dependencies.recover(
       err,
       { state: context.state, parsed: context.parsed, message: context.message },
-      prisma,
-      retryCount
+      dependencies.prisma,
+      dependencies.retryCount
     );
   }
-  return finish(
+  return dependencies.finish(
     context.parsed.sessionWebhook,
     context.response,
     context.state.interviewId as string | undefined,
@@ -502,12 +507,14 @@ export class StreamMessageService {
     }
 
     return persistAndFinishTurn(
-      this.repo,
-      { state, nextState, parsed, message, response: graphResult.response },
-      prisma,
-      retryCount,
-      this.recoverFromPersistFailure.bind(this),
-      this.finishWithReply.bind(this)
+      {
+        persistence: this.repo,
+        prisma,
+        retryCount,
+        recover: this.recoverFromPersistFailure.bind(this),
+        finish: this.finishWithReply.bind(this),
+      },
+      { state, nextState, parsed, message, response: graphResult.response }
     );
   }
 
