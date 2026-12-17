@@ -14,7 +14,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 cp -- "$1" "$scratch/input.txt"
 status=0
-gitleaks dir --no-banner --redact --report-format json --report-path "$scratch/report.json" --exit-code 1 "$scratch/input.txt" >/dev/null 2>&1 || status=$?
+gitleaks dir --no-banner --redact --report-format json --report-path "$scratch/report.json" --exit-code 1 "$scratch" >/dev/null 2>&1 || status=$?
 if [[ ! -s "$scratch/report.json" ]]; then
   echo '[model-input-scan] BLOCK: scanner produced no report; input was not cleared' >&2
   exit 2

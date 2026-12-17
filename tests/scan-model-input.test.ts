@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -35,6 +35,26 @@ function scan(scannerExit?: number) {
 describe('model input scan', () => {
   it('clears a successful scan without findings', () => {
     expect(scan(0).status).toBe(0);
+  });
+
+  it('passes an isolated directory to gitleaks dir', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'model-input-args-'));
+    dirs.push(dir);
+    const input = join(dir, 'input.txt');
+    writeFileSync(input, 'review material');
+    const executable = join(dir, 'gitleaks');
+    writeFileSync(
+      executable,
+      '#!/bin/bash\nprintf "%s\\n" "$@" > "$HOME/gitleaks-args.tmp"\nexit 2\n'
+    );
+    chmodSync(executable, 0o755);
+    const result = spawnSync('/bin/bash', ['scripts/scan-model-input.sh', input], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, HOME: dir },
+    });
+    expect(result.status).toBe(2);
+    const args = readFileSync(join(dir, 'gitleaks-args.tmp'), 'utf8').trim().split('\n');
+    expect(args.at(-1)).not.toContain('input.txt');
   });
 
   it('blocks findings without printing their values', () => {

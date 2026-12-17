@@ -269,7 +269,7 @@ function deliveryMessageId(messageId: string | undefined): { messageId?: string 
 }
 
 async function persistAndFinishTurn(
-  repo: InterviewStateRepository,
+  persistence: Pick<InterviewStateRepository, 'saveFullState'>,
   context: {
     state: InterviewState;
     nextState: InterviewState;
@@ -298,7 +298,10 @@ async function persistAndFinishTurn(
 ): Promise<{ success: boolean; response?: string; error?: string }> {
   let assistantMessageId: string | undefined;
   try {
-    const saved = await repo.saveFullState(context.state.interviewId as string, context.nextState);
+    const saved = await persistence.saveFullState(
+      context.state.interviewId as string,
+      context.nextState
+    );
     assistantMessageId = saved.messageIds[saved.messageIds.length - 1];
   } catch (err) {
     return recover(
