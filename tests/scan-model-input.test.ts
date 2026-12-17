@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 /** @test ISSUE-247 @intent An unavailable or failing scanner never clears model input. */
@@ -30,7 +30,7 @@ function scan(scannerExit?: number) {
     encoding: 'utf8',
     env: {
       ...process.env,
-      PATH: `${dir}:/usr/bin:/bin`,
+      PATH: `${dir}:${dirname(process.execPath)}:/usr/bin:/bin`,
       HOME: dir,
       MOCK_FINDINGS: scannerExit === 1 ? '1' : '0',
     },
@@ -55,7 +55,7 @@ describe('model input scan', () => {
     chmodSync(executable, 0o755);
     const result = spawnSync('bash', ['scripts/scan-model-input.sh', input], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, HOME: dir },
+      env: { ...process.env, PATH: `${dir}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir },
     });
     expect(result.status).toBe(2);
     const args = readFileSync(join(dir, 'gitleaks-args.tmp'), 'utf8').trim().split('\n');
@@ -96,7 +96,7 @@ describe('model input scan', () => {
     chmodSync(executable, 0o755);
     const result = spawnSync('bash', ['scripts/scan-model-input.sh', input], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, HOME: dir },
+      env: { ...process.env, PATH: `${dir}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir },
     });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('scanner report is invalid');
@@ -115,7 +115,7 @@ describe('model input scan', () => {
     chmodSync(executable, 0o755);
     const result = spawnSync('bash', ['scripts/scan-model-input.sh', input], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, HOME: dir },
+      env: { ...process.env, PATH: `${dir}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir },
     });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('does not match status');

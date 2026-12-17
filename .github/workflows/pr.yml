@@ -84,7 +84,9 @@ jobs:
           scratch="$RUNNER_TEMP/font-invalid"
           output="$RUNNER_TEMP/font-invalid.out"
           trap 'rm -f "$scratch" "$output"' EXIT
-          head -c 4096 /dev/urandom > "$scratch"
+          # Exactly MIN_FONT_BYTES: passes the size floor, fails the magic check,
+          # so the negative control exercises the real font-content rejection.
+          head -c 1048576 /dev/urandom > "$scratch"
           # Capture the verifier status immediately, before any other command.
           set +e
           node scripts/verify-font-asset.mjs "$scratch" > "$output" 2>&1
