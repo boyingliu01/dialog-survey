@@ -20,7 +20,7 @@ function scan(scannerExit?: number) {
     const executable = join(dir, 'gitleaks');
     writeFileSync(
       executable,
-      `#!/usr/bin/env bash\nif [[ ${scannerExit} != 3 ]]; then\n  while [[ $# -gt 0 ]]; do\n    if [[ "$1" == --report-path ]]; then printf '[]' > "$2"; shift; fi\n    shift\n  done\nfi\nexit ${scannerExit === 3 ? 0 : scannerExit}\n`
+      `#!/usr/bin/env bash\nif [[ ${scannerExit} != 3 ]]; then\n  while [[ $# -gt 0 ]]; do\n    if [[ "$1" == --report-path ]]; then\n      if [[ $MOCK_FINDINGS == 1 ]]; then printf '[{\"RuleID\":\"test\"}]' > "$2"; else printf '[]' > "$2"; fi\n      shift\n    fi\n    shift\n  done\nfi\nexit ${scannerExit === 3 ? 0 : scannerExit}\n`
     );
     chmodSync(executable, 0o755);
   }
@@ -32,6 +32,7 @@ function scan(scannerExit?: number) {
       ...process.env,
       PATH: `${dir}:/usr/bin:/bin`,
       HOME: dir,
+      MOCK_FINDINGS: scannerExit === 1 ? '1' : '0',
     },
   });
 }
