@@ -95,7 +95,7 @@
     "@types/nunjucks": "^3.2.6",
     "@types/ws": "^8.18.1",
     "@vitest/coverage-v8": "^4.1.2",
-    "autocannon": "^8.0.0",
+    "autocannon": "^9.0.0",
     "jscpd": "^4.2.4",
     "pglite-prisma-adapter": "0.7.2",
     "prisma": "7.10.0",
