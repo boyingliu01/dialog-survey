@@ -300,7 +300,7 @@ jobs:
         env:
           POSTGRES_USER: dialog_survey
           # Ephemeral, loopback-only runner-local service; run_id avoids a committed reusable password.
-          POSTGRES_PASSWORD: ${{ github.run_id }}
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
           POSTGRES_DB: dialog_survey
         ports:
           - 5432:5432
@@ -310,7 +310,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      PGPASSWORD: ${{ github.run_id }}
+      PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
       BACKUP_DIR: /tmp/drill-backups
     steps:
       - uses: actions/checkout@v4
@@ -374,7 +374,7 @@ jobs:
       - name: Run backup.sh
         run: ./scripts/backup.sh
         env:
-          DATABASE_URL: postgres://dialog_survey:${{ github.run_id }}@127.0.0.1:5432/dialog_survey
+          DATABASE_URL: postgres://dialog_survey:${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/dialog_survey
 
       - name: Corrupt data (simulate the incident)
         run: |
@@ -385,7 +385,7 @@ jobs:
         run: |
           psql -h 127.0.0.1 -U dialog_survey -d postgres -c "CREATE DATABASE dialog_survey_drill;"
           FORCE_RESTORE=1 RESTORE_FORCE_CONFIRM=1 \
-          DATABASE_URL=postgres://dialog_survey:${{ github.run_id }}@127.0.0.1:5432/dialog_survey_drill \
+          DATABASE_URL=postgres://dialog_survey:${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/dialog_survey_drill \
           ./scripts/restore.sh "${BACKUP_DIR}"/dialog-survey-*.dump
 
       - name: Verify restored data

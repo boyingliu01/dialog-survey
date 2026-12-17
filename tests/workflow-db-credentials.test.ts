@@ -26,8 +26,10 @@ describe('workflow PostgreSQL credentials', () => {
   it('derives each ephemeral service password from the workflow run', () => {
     for (const path of workflows) {
       const yaml = readFileSync(path, 'utf8');
-      expect(yaml).toContain('POSTGRES_PASSWORD: ${{ github.run_id }}');
-      expect(yaml).toMatch(/postgres(?:ql)?:\/\/[^\s:$]+:\$\{\{ github\.run_id \}\}@/);
+      expect(yaml).toContain('POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}');
+      expect(yaml).toMatch(
+        /postgres(?:ql)?:\/\/[^\s:$]+:\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}@/
+      );
     }
   });
 });

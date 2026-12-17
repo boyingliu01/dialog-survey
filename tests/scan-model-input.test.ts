@@ -37,7 +37,7 @@ describe('model input scan', () => {
     expect(scan(0).status).toBe(0);
   });
 
-  it('passes an isolated directory to gitleaks dir', () => {
+  it('scans the exact input source rather than a temporary copy', () => {
     const dir = mkdtempSync(join(tmpdir(), 'model-input-args-'));
     dirs.push(dir);
     const input = join(dir, 'input.txt');
@@ -54,7 +54,9 @@ describe('model input scan', () => {
     });
     expect(result.status).toBe(2);
     const args = readFileSync(join(dir, 'gitleaks-args.tmp'), 'utf8').trim().split('\n');
-    expect(args.at(-1)).not.toContain('input.txt');
+    expect(args).toContain('detect');
+    expect(args).toContain('--no-git');
+    expect(args[args.indexOf('--source') + 1]).toBe(input);
   });
 
   it('blocks findings without printing their values', () => {

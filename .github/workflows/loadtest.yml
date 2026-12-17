@@ -31,7 +31,7 @@ jobs:
         env:
           POSTGRES_USER: dialog_survey
           # Ephemeral, loopback-only runner-local service; run_id avoids a committed reusable password.
-          POSTGRES_PASSWORD: ${{ github.run_id }}
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
           POSTGRES_DB: dialog_survey
         ports:
           - 5432:5432
@@ -41,7 +41,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgres://dialog_survey:${{ github.run_id }}@127.0.0.1:5432/dialog_survey
+      DATABASE_URL: postgres://dialog_survey:${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/dialog_survey
       LOADTEST_USE_REAL_PG: '1'
       NODE_ENV: test
     steps:
