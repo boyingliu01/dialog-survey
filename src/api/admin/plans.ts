@@ -105,7 +105,7 @@ export async function registerPlanPageRoutes(
 ): Promise<void> {
   registerPlanForms(fastify, opts);
   registerPlanDetails(fastify, opts);
-  registerPlanDeletion(fastify, opts);
+  registerPlanDeletion(fastify, opts.interviewPlanService);
 }
 
 function registerPlanForms(fastify: FastifyInstance, opts: AdminRoutesDeps): void {
@@ -256,8 +256,10 @@ function registerAllPlanInterviews(
   );
 }
 
-function registerPlanDeletion(fastify: FastifyInstance, opts: AdminRoutesDeps): void {
-  const { interviewPlanService } = opts;
+function registerPlanDeletion(
+  fastify: FastifyInstance,
+  interviewPlanService: AdminRoutesDeps['interviewPlanService']
+): void {
   const adminMutationGuard = createAdminGuard(fastify);
   // DELETE /admin/api/plans/:id — with `?force=true` the interviews go too
   fastify.delete(
