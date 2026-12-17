@@ -277,53 +277,6 @@ type TurnContext = {
   response: string;
 };
 
-async function persistAndFinishTurn(
-  dependencies: {
-    persistence: Pick<InterviewStateRepository, 'saveFullState'>;
-    prisma: PrismaClient | undefined;
-    retryCount: number;
-    recover: (
-      err: unknown,
-      request: {
-        state: InterviewState;
-        parsed: TurnContext['parsed'];
-        message: TurnContext['message'];
-      },
-      prisma: PrismaClient | undefined,
-      retryCount: number
-    ) => Promise<TurnReply>;
-    finish: (
-      webhook: string | undefined,
-      response: string,
-      interviewId: string | undefined,
-      messageId?: string
-    ) => Promise<TurnReply>;
-  },
-  context: TurnContext
-): Promise<TurnReply> {
-  let assistantMessageId: string | undefined;
-  try {
-    const saved = await dependencies.persistence.saveFullState(
-      context.state.interviewId as string,
-      context.nextState
-    );
-    assistantMessageId = saved.messageIds[saved.messageIds.length - 1];
-  } catch (err) {
-    return dependencies.recover(
-      err,
-      { state: context.state, parsed: context.parsed, message: context.message },
-      dependencies.prisma,
-      dependencies.retryCount
-    );
-  }
-  return dependencies.finish(
-    context.parsed.sessionWebhook,
-    context.response,
-    context.state.interviewId as string | undefined,
-    assistantMessageId
-  );
-}
-
 export class StreamMessageService {
   private repo: InterviewStateRepository;
   private userLocks = new Map<string, Promise<void>>();
@@ -506,15 +459,38 @@ export class StreamMessageService {
       nextState.status = 'ACTIVE';
     }
 
-    return persistAndFinishTurn(
-      {
-        persistence: this.repo,
+    return this.persistAndFinishTurn(
+      { state, nextState, parsed, message, response: graphResult.response },
+      prisma,
+      retryCount
+    );
+  }
+
+  private async persistAndFinishTurn(
+    context: TurnContext,
+    prisma: PrismaClient | undefined,
+    retryCount: number
+  ): Promise<TurnReply> {
+    let assistantMessageId: string | undefined;
+    try {
+      const saved = await this.repo.saveFullState(
+        context.state.interviewId as string,
+        context.nextState
+      );
+      assistantMessageId = saved.messageIds[saved.messageIds.length - 1];
+    } catch (err) {
+      return this.recoverFromPersistFailure(
+        err,
+        { state: context.state, parsed: context.parsed, message: context.message },
         prisma,
-        retryCount,
-        recover: this.recoverFromPersistFailure.bind(this),
-        finish: this.finishWithReply.bind(this),
-      },
-      { state, nextState, parsed, message, response: graphResult.response }
+        retryCount
+      );
+    }
+    return this.finishWithReply(
+      context.parsed.sessionWebhook,
+      context.response,
+      context.state.interviewId as string | undefined,
+      assistantMessageId
     );
   }
 
