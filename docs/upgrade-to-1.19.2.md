@@ -62,6 +62,12 @@ docker compose up -d
 docker compose ps            # 等 app 变成 healthy
 ```
 
+> **升级窗口先关掉启动重发（issue #234）。** 未投递证据未知的末条 assistant 消息
+> 会在启动时重发给 ACTIVE/PROCESSING 受访者；升级/重启本身就会打扰进行中的访谈。
+> 在 `docker compose up -d` 之前把 `DISABLE_STARTUP_RESEND=1` 写进 `.env`，
+> 升级完成并确认无人被重复打扰后再移除它。自1.19.4 起已投递（`delivered=true`）
+> 的消息不再重发，但 `delivered` 为未知（NULL）的仍会保守重发，所以升级窗口仍建议显式关闭。
+
 健康检查用的是 `/health/ready`，它会真实探测数据库和 LLM 配置，不是只看端口。
 
 ### 4. 应用模板提示词迁移（本次升级的核心）
