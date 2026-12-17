@@ -20,15 +20,19 @@ function scan(scannerExit?: number) {
     const executable = join(dir, 'gitleaks');
     writeFileSync(
       executable,
-      `#!/bin/bash\nif [[ ${scannerExit} != 3 ]]; then\n  while [[ $# -gt 0 ]]; do\n    if [[ "$1" == --report-path ]]; then printf '[]' > "$2"; shift; fi\n    shift\n  done\nfi\nexit ${scannerExit === 3 ? 0 : scannerExit}\n`
+      `#!/usr/bin/env bash\nif [[ ${scannerExit} != 3 ]]; then\n  while [[ $# -gt 0 ]]; do\n    if [[ "$1" == --report-path ]]; then printf '[]' > "$2"; shift; fi\n    shift\n  done\nfi\nexit ${scannerExit === 3 ? 0 : scannerExit}\n`
     );
     chmodSync(executable, 0o755);
   }
   // The wrapper needs coreutils, but not a system-installed gitleaks. For the
   // unavailable case, check command availability before it invokes coreutils.
-  return spawnSync('/bin/bash', ['scripts/scan-model-input.sh', input], {
+  return spawnSync('bash', ['scripts/scan-model-input.sh', input], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: scannerExit === undefined ? dir : `${dir}:/usr/bin:/bin` },
+    env: {
+      ...process.env,
+      PATH: `${dir}:/usr/bin:/bin`,
+      HOME: dir,
+    },
   });
 }
 
@@ -45,10 +49,10 @@ describe('model input scan', () => {
     const executable = join(dir, 'gitleaks');
     writeFileSync(
       executable,
-      '#!/bin/bash\nprintf "%s\\n" "$@" > "$HOME/gitleaks-args.tmp"\nexit 2\n'
+      '#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "$HOME/gitleaks-args.tmp"\nexit 2\n'
     );
     chmodSync(executable, 0o755);
-    const result = spawnSync('/bin/bash', ['scripts/scan-model-input.sh', input], {
+    const result = spawnSync('bash', ['scripts/scan-model-input.sh', input], {
       encoding: 'utf8',
       env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, HOME: dir },
     });
