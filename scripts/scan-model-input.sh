@@ -14,8 +14,8 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 status=0
 gitleaks detect --no-git --source "$1" --no-banner --redact --report-format json --report-path "$scratch/report.json" --exit-code 1 >/dev/null 2>&1 || status=$?
-if [[ ! -s "$scratch/report.json" ]]; then
-  echo '[model-input-scan] BLOCK: scanner produced no report; input was not cleared' >&2
+if [[ ! -f "$scratch/report.json" || -L "$scratch/report.json" || ! -s "$scratch/report.json" ]]; then
+  echo '[model-input-scan] BLOCK: scanner produced no regular report; input was not cleared' >&2
   exit 2
 fi
 report_count=$(node - "$scratch/report.json" <<'JS'
