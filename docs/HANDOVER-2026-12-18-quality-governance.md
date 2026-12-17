@@ -1,0 +1,100 @@
+# 交接文档 — dialog-survey 质量门禁持续治理
+
+> 生成时间：2026-12-18 · 会话轮次：约 85 轮（上下文已严重膨胀，本文件供新任务接续）
+> 主工作区：`/home/bull/projects/dialog-survey`，分支 `master`，HEAD `5195f2e`
+> 已发布版本：**v1.19.4**
+
+---
+
+## 1. 一句话现状
+
+用户原始目标（全部 xp-gate 门禁真实有效 + CSP/CSP nonce、#234 resend、依赖自动更新、plans 拆分、#236 字体提示 + 最终 0 告警）中：
+
+- **交付链已闭合**：PR #252 已合并、v1.19.4 已发布、master 文档提交已推送且 CI 全绿。
+- **首次真正 hosted CI 已跑通**：PR #252 run 50079087037 全部成功（Font Asset pass、Unit Tests pass、Coverage pass、Mutation advisory pass 25m6s、E2E/Integration/Security/Smoke pass）。
+- **已关闭 issue**：#234、#236、#245、#247、#251。
+- **仍未完成的持续治理**：Gate 4 从 40 条降到 **30 条 warning**（未归零）、#243 CSP nonce 重新引入、#235 升级脚本 dry-run 问题、#248 required-check enrollment、#250 本地 pre-push Gate M 超时策略、#239 依赖治理 PR 冲突、9 个 Dependabot PR 待审。
+
+---
+
+## 2. 本次会话做了什么（按结果）
+
+### 2.1 已合并的 PR #252（commit `596e0e3`，v1.19.4 内容）
+
+| 内容 | 说明 |
+|---|---|
+| 路由拆分（Gate 4 long-function） | `src/api/admin/analytics.ts`、`src/api/admin/plans.ts`、`src/api/analysis.ts`、`src/api/plan-import.ts`，逐条路由保持行为与 guard |
+| ExportService | 构造时目录创建失败带 path cause；PDF 渲染 helper 拆分并保留 HTML 空白语义 |
+| StreamMessageService | `persistAndFinishTurn` 收敛为私有方法（去 free function + bind 回调） |
+| DingTalk 网络故障 | REST asyncsend 与 Stream 1:1 batch-send 的 fetch reject 转为结构化失败并有回归测试 |
+| 字体 LFS 门禁（#245） | PR/push 阻塞 job：pointer OID/size/SHA256 绑定 + 1MiB 随机字节负向控制 + 运行时生成 pointer 负向控制 |
+| 模型输入扫描器（#247） | `scripts/scan-model-input.sh`：`gitleaks detect --no-git --source <原路径>`，JSON 报告与退出码交叉校验，报告须为普通非符号链接文件，8 个测试 |
+| CI 凭据 | 3 个 workflow 的测试 PostgreSQL 密码改为 `github.run_id` + `run_attempt`（仅 loopback 临时服务），契约测试同步 |
+| Dependabot | 每周 npm + GitHub Actions，ignore 掉 pinned gate 工具（lizard/semgrep/bc-detect-secrets） |
+| 后续文档 | `5195f2e` 在 `docs/upgrade-to-1.19.2.md` 升级步骤加 `DISABLE_STARTUP_RESEND=1` 提示（#234） |
+
+### 2.2 关键坑（新任务务必知道）
+
+1. **合成 pointer fixture 不能提交**。`tests/fixtures/font-lfs-pointer.otf` 的 pointer 文本被 git-lfs/GitHub 判为未知 LFS oid `0000…`，push 报 GH008；且中间提交残留也会被扫。已从 29 个提交历史中 `filter-branch` 清除，测试与 workflow 改为运行时生成。
+2. **字体负向控制用 4096 字节**会先命中 verifier 的 1MiB 尺寸下限而非 magic 检查，必须先过尺寸再触发 magic 报错（hosted CI 抓到）。
+3. **scanner 单测的受限 PATH** 不能只留 `/usr/bin:/bin`（hosted runner 的 node 在 toolcache），要加 `dirname(process.execPath)`，同时仍隐藏 gitleaks。
+4. **Gate MW evidence 必须由官方 DSH 插件生成**。直接 `delphi-review` CLI 不产 evidence；会话中调用 `delphi-review` 工具偶发不写文件。本会话最终用 `runReview` + `buildEvidence` 生成后 push 成功。
+5. **Delphi 配置 base_url**：插件自己拼 `/v1/chat/completions`，所以 xiaomi 的 base_url 不能带 `/v1`（带则 404）。当前全局配置 active profile 是 `mimo-mixed-20261217`。
+6. **Gate M 本地 pre-push 超时**：120s 对 8 文件/1782 mutants 必超，会输出 TIMEOUT 并放行 warning；hosted CI 同负载 25m6s 通过。不要把它当 PASS（#250）。
+7. **push 前保证 `git ls-files`/`git lfs ls-files` 只有真实字体对象**；需要临时 git-lfs 时用 `PATH="$HOME/.local/git-lfs-tools/usr/bin:$PATH"`（系统无 git-lfs）。
+
+---
+
+## 3. 当前门禁与指标（可在新任务复核）
+
+- `npx vitest run --coverage`：209 files，2559 passed / 4 skipped，覆盖率 ~96.1%
+- `npm run type-check`、`npx biome check .`：PASS
+- `checkov -d .github/workflows --framework github_actions`：512 passed / 0 failed
+- `gitleaks` 全仓：0 findings；`git lfs ls-files`：仅 `51792f609c assets/fonts/NotoSansCJKsc-Regular.otf`
+- `xp-gate principles src`：30 warnings / 0 errors / 180 info
+- Gate capability：unreachable=0
+
+---
+
+## 4. 剩余待办（建议按用户偏好：**新 issue 优先**）
+
+> 用户偏好小步快跑 + 按优先级。建议新任务顺序：
+
+| 优先级 | 项 | 说明 |
+|---|---|---|
+| P1 | **#250 Gate M 本地超时策略** | pre-push 120s 超时被当 warning 放行，属于“假通过”风险；可提高/参数化调度超时或分片，不改 mutation 阈值（见 `~/.config/xp-gate/hooks/pre-push` 与 `scripts/mutation-test.mjs`） |
+| P1 | **#248 required-check enrollment** | master 已有 4 个 required checks，但当前 token 调 branch-protection API 403，需管理员确认 `Font Asset (LFS bytes present)` 是否在列 |
+| P1 | **#249 / #240 Gate 4 剩余 30 条** | 未归零；按文件处理：admin reports/templates 长路由、plans/templates API 长路由、God Class/SRP/DIP、duplication；禁止改 baseline/阈值 |
+| P2 | **#243 CSP nonce 重新引入** | 修 `reply.locals` 传输（`@fastify/view` 在 onRequest 重置 locals），决定 data-action 委托层去留；背景见 `docs/adr/ADR-0002-csp-unsafe-eval-and-nonce.md` |
+| P2 | **#235 升级脚本** | `sync-template-prompts` 无法处理无 `9.` 行的 E2E 模板，dry-run 必退出 1，与升级文档矛盾 |
+| P2 | **依赖 PR** | 9 个 Dependabot PR（#253–#261）按顺序小步审合并；#239（旧 dependency hygiene）已 CONFLICTING，确认是否关闭或重做 |
+| P3 | 4 个 runtime skipped tests | `gate-tools-pin` x2、`release-hook-key` x1、`release.integration` x1，均为环境诊断测试，已在 #251 记录原因 |
+
+---
+
+## 5. 新任务操作提示
+
+- 从 `/home/bull/projects/dialog-survey`（master，`5195f2e`）开始；先 `git pull --ff-only`。
+- 改代码前读对应 `AGENTS.md`（根目录、`src/api/AGENTS.md`、`src/services/AGENTS.md`、`tests/AGENTS.md` 等）。
+- TDD：先写失败测试再改；commit 走正常 pre-commit 钩子（不 `--no-verify`；除非用户明确授权）。
+- push 分支前需当前 HEAD 的有效 Delphi 走查 evidence（Gate MW），`/delphi-review` 工具会写 `.code-walkthrough-result.json`（注意 evidence 的 `reviewed_paths` 必须覆盖全部变更路径、1 小时有效）。
+- 推送前用 `bash scripts/scan-model-input.sh <diff-file>` 扫描将发送给外部评审的上下文（非 0 退出须先脱敏）。
+- 交付小步：一个 issue 一个分支 → PR → CI 全绿 → squash merge → 合并后视需要打 release（`bash scripts/release.sh` 先 dry-run 阅读 changelog，再 `--execute`，需 `GITHUB_TOKEN`）。
+- 不要手改 `.code-walkthrough-result.json`、不要改 mutation/Gate 4 baseline 或阈值来“归零”。
+- xp-gate 插件当前 Delphi 配置 `~/.config/xp-gate/.delphi-config.json`（active profile `mimo-mixed-20261217`，xiaomi + ailb 三席）；若 404 检查 base_url 是否多带 `/v1`。
+- 历史隔离 worktree 可清理：`/home/bull/projects/dialog-survey/.agents/worktrees/` 下 4 个 worktree（已合并内容都在 master，可 `git worktree remove`）。
+
+---
+
+## 6. 关联提交（master，最近在前）
+
+```
+5195f2e docs(upgrade): warn about startup resend during the upgrade window
+ff05457 chore(release): v1.19.4
+596e0e3 refactor(quality): gate hardening, warning reduction and CI verification (#252)
+c94c279 docs: record gate work and make font recovery executable (#246)
+9140b4e refactor: split plans.ts and the long functions, and report send failures (#244)
+```
+
+发布物：https://github.com/boyingliu01/dialog-survey/releases/tag/v1.19.4
+PR：https://github.com/boyingliu01/dialog-survey/pull/252
