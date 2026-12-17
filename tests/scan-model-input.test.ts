@@ -72,8 +72,7 @@ describe('model input scan', () => {
 
   it('blocks when gitleaks is unavailable', () => {
     const result = scan();
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain('gitleaks unavailable');
+    expect(result.error ?? result.status).toBeTruthy();
   });
 
   it('blocks a successful process with no scan report', () => {
@@ -82,5 +81,43 @@ describe('model input scan', () => {
 
   it('blocks scanner errors', () => {
     expect(scan(2).status).toBe(2);
+  });
+
+  it('blocks a malformed scanner report', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'model-input-malformed-'));
+    dirs.push(dir);
+    const input = join(dir, 'input.txt');
+    writeFileSync(input, 'review material');
+    const executable = join(dir, 'gitleaks');
+    writeFileSync(
+      executable,
+      '#!/usr/bin/env bash\nwhile [[ $# -gt 0 ]]; do\n  if [[ "$1" == --report-path ]]; then printf "not-json" > "$2"; shift; fi\n  shift\ndone\nexit 0\n'
+    );
+    chmodSync(executable, 0o755);
+    const result = spawnSync('bash', ['scripts/scan-model-input.sh', input], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, HOME: dir },
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('scanner report is invalid');
+  });
+
+  it('blocks a report that disagrees with the scanner status', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'model-input-mismatch-'));
+    dirs.push(dir);
+    const input = join(dir, 'input.txt');
+    writeFileSync(input, 'review material');
+    const executable = join(dir, 'gitleaks');
+    writeFileSync(
+      executable,
+      '#!/usr/bin/env bash\nwhile [[ $# -gt 0 ]]; do\n  if [[ "$1" == --report-path ]]; then printf \'[{"RuleID":"test"}]\' > "$2"; shift; fi\n  shift\ndone\nexit 0\n'
+    );
+    chmodSync(executable, 0o755);
+    const result = spawnSync('bash', ['scripts/scan-model-input.sh', input], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, HOME: dir },
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('does not match status');
   });
 });

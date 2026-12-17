@@ -18,16 +18,16 @@ if [[ ! -s "$scratch/report.json" ]]; then
   echo '[model-input-scan] BLOCK: scanner produced no report; input was not cleared' >&2
   exit 2
 fi
-report_count=$(python3 - "$scratch/report.json" <<'PY'
-import json, sys
-try:
-    value = json.load(open(sys.argv[1], encoding='utf-8'))
-except Exception:
-    raise SystemExit('invalid')
-if not isinstance(value, list):
-    raise SystemExit('invalid')
-print(len(value))
-PY
+report_count=$(node - "$scratch/report.json" <<'JS'
+const fs = require('node:fs');
+try {
+  const value = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+  if (!Array.isArray(value)) process.exit(1);
+  process.stdout.write(String(value.length));
+} catch {
+  process.exit(1);
+}
+JS
 ) || {
   echo '[model-input-scan] BLOCK: scanner report is invalid; input was not cleared' >&2
   exit 2
