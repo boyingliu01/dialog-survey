@@ -62,6 +62,12 @@ docker compose up -d
 docker compose ps            # 等 app 变成 healthy
 ```
 
+> **升级窗口先关掉启动重发（issue #234）。** 未投递证据未知的末条 assistant 消息
+> 会在启动时重发给 ACTIVE/PROCESSING 受访者；升级/重启本身就会打扰进行中的访谈。
+> 在 `docker compose up -d` 之前把 `DISABLE_STARTUP_RESEND=1` 写进 `.env`，
+> 升级完成并确认无人被重复打扰后再移除它。自1.19.4 起已投递（`delivered=true`）
+> 的消息不再重发，但 `delivered` 为未知（NULL）的仍会保守重发，所以升级窗口仍建议显式关闭。
+
 健康检查用的是 `/health/ready`，它会真实探测数据库和 LLM 配置，不是只看端口。
 
 ### 4. 应用模板提示词迁移（本次升级的核心）
@@ -79,9 +85,10 @@ docker compose exec app node scripts/sync-template-prompts.mjs --dry-run
 | `~` | 将修改（apply 时会写） | 无需操作 |
 | `=` | 已是最新 | 无需操作 |
 | `?` | 认不出结构，需人工 | **记下来告诉我**，脚本不会瞎改 |
+| `-` | 显式跳过（提示词里没有可插入的编号策略列表，例如 E2E 自动测试模板） | 无需操作；该行**不计入**退出码 1（#235） |
 | `!` | 该行不是 JSON 或找不到提示词字段 | **记下来告诉我** |
 
-确认 `~` 或 `=` 覆盖了你的 4 个模板，且**没有** `?` / `!` 之后，正式执行：
+确认 `~` 或 `=` 覆盖了你的生产模板，且**没有** `?` / `!` 之后，正式执行：
 
 ```bash
 docker compose exec app node scripts/sync-template-prompts.mjs --apply
@@ -104,7 +111,9 @@ docker compose exec -T postgres psql -U dialog_survey -d dialog_survey -c \
    FROM \"Template\" ORDER BY name;"
 ```
 
-**期望结果**：每一行 `has_strategy_10 = t`，`has_stale_cap = f`。
+**期望结果**：每一行**生产模板** `has_strategy_10 = t`，`has_stale_cap = f`。
+E2E 自动测试模板（`E2E 自动测试` 名称行）没有编号策略列表，脚本会以 `-`
+显式跳过，因此它的 `has_strategy_10 = f` 属于预期情况，不算失败；该模板通常可直接删除。
 
 ```bash
 # 应用层面
