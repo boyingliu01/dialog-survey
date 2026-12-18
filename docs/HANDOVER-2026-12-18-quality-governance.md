@@ -1,7 +1,7 @@
 # 交接文档 — dialog-survey 质量门禁持续治理
 
 > 生成时间：2026-12-18 · 会话轮次：约 85 轮（上下文已严重膨胀，本文件供新任务接续）
-> 主工作区：`/home/bull/projects/dialog-survey`，分支 `master`，HEAD `0df40cb`
+> 主工作区：`/home/bull/projects/dialog-survey`，分支 `master`，HEAD `c11338c`
 > 已发布版本：**v1.19.4**
 
 ---
@@ -62,7 +62,8 @@
 
 | 优先级 | 项 | 说明 |
 |---|---|---|
-| ~~P1~~ | **#250 Gate M 本地超时策略** — ✅ 已关闭（PR #262 / `0df40cb`） | `hooks/pre-push` 的 TypeScript Gate M 调用显式带 `--timeout 3600000`（外层 `RUN_TSX_TIMEOUT=3720s`，120s 余量）；`verify-xp-gate-patches.cjs` 区分 exact/partial/already-patched/unknown 四种 hook 状态，未知措辞时打印精确替换行；`scripts/patch-gate-m-timeout.mjs` 为独立幂等 applier；14 个测试；Delphi 3 轮 100% APPROVED；hosted CI（PR #262）13/13 全绿 |
+| ~~P1~~ | **#250 Gate M 本地超时策略** — ✅ 已关闭（PR #262 / `0df40cb`） | `hooks/pre-push` 的 TypeScript Gate M 调用显式带 `--timeout 3600000`（外层 `RUN_TSX_TIMEOUT=3720s`，120s 余量）；`verify-xp-gate-patches.cjs` 区分 exact/partial/already-patched/unknown 四种 hook 状态，未知措辞时打印精确替换行；`scripts/patch-gate-m-timeout.mjs` 为独立幂等 applier；14 个测试；Delphi 3 轮 100% APPROVED；hosted CI（PR #262）13/13 全绿。PR #263 的 pre-push 实测：6 文件变异在 60min 预算内完成并推送成功 |
+| 进行中 | **#249 Gate 4 剩余 29 条**（PR #263 / `c11338c` 已合并） | `src/api/plans.ts` 的 `interviewPlanRoutes`(174行) 已拆到 plan-schemas/plan-fields/plan-guard/plan-routes/plan-members，`xp-gate principles src` 30 → 29。剩余：admin/reports.ts、admin/templates.ts、api/templates.ts 三个 long-function（都是路由注册器），God-Class/DIP/duplication 若干。api/templates.ts 拆过一版会让 duplication warning 换个文件出现，净减少为 0 且破坏 `templateRoutes` 的公开形态，已回退，不要重做 |
 | P1 | **#248 required-check enrollment** | master 已有 4 个 required checks，但当前 token 调 branch-protection API 403，需管理员确认 `Font Asset (LFS bytes present)` 是否在列 |
 | P1 | **#249 / #240 Gate 4 剩余 30 条** | 未归零；按文件处理：admin reports/templates 长路由、plans/templates API 长路由、God Class/SRP/DIP、duplication；禁止改 baseline/阈值 |
 | P2 | **#243 CSP nonce 重新引入** | 修 `reply.locals` 传输（`@fastify/view` 在 onRequest 重置 locals），决定 data-action 委托层去留；背景见 `docs/adr/ADR-0002-csp-unsafe-eval-and-nonce.md` |
