@@ -71,7 +71,7 @@ jobs:
 
       - name: Upload spike results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: prisma7-pglite-spike-results
           path: stage0-spike-results-ubuntu.json
