@@ -24,7 +24,8 @@
  *   pg_dump --data-only --table='"Template"' "$DATABASE_URL" > templates-backup.sql
  *
  * EXIT CODES
- *  0 = nothing to do, or --apply completed
+ *  0 = nothing to do, or --apply completed (including rows whose prompt has no
+ *      numbered strategy list — reported as 'skipped', #235)
  *  1 = at least one template could not be handled automatically (see report)
  *  2 = no evidence: could not connect, or the Template table is empty
  */
@@ -93,20 +94,33 @@ export const EDITS = [
       for (let index = 0; index < lines.length; index += 1) {
         if (/^\s*9\.\s/.test(lines[index])) lastStrategy = index;
       }
-      if (lastStrategy === -1) return null; // could not place it
+      if (lastStrategy === -1) return null;
       lines.splice(lastStrategy + 1, 0, STRATEGY_10);
       return lines.join('\n');
     },
   },
 ];
 
+/** Edits that skip (documented, not human-actionable) when they have no anchor. */
+const NO_ANCHOR_STATE = { 'strategy-10': 'skipped-no-anchor' };
+
 /** Decide, per edit, what this row needs. Pure: no I/O. */
 export function planFor(text) {
   return EDITS.map((edit) => {
     if (edit.satisfied(text)) return { edit, state: 'already-correct' };
     const next = edit.transform(text);
-    // transform returning text identical to its input means nothing to do.
-    if (next === null) return { edit, state: 'cannot-place' };
+    // transform returning null means this prompt has no anchor for the edit
+    // (for strategy-10: no numbered strategy list). That is a documented skip
+    // for rows like the E2E test template, not a human-fixable problem (#235).
+    if (next === null) {
+      // A row whose prompt has NO numbered list at all (e.g. the E2E
+      // auto-test template) has no strategy section to extend: a documented
+      // skip (#235). A row that DOES have a numbered list but no 9. line is
+      // malformed and stays 'cannot-place' so a human inspects it.
+      const hasNumberedList = /^\s*\d+\.\s/m.test(text);
+      const state = hasNumberedList ? 'cannot-place' : NO_ANCHOR_STATE[edit.id];
+      return { edit, state: state ?? 'cannot-place' };
+    }
     if (next === text) return { edit, state: 'already-correct' };
     return { edit, state: edit.id === 'strategy-10' ? 'insert' : 'replace', next };
   });
@@ -123,41 +137,104 @@ export function planFor(text) {
 export function applyPlan(text, plan) {
   let current = text;
   for (const step of plan) {
-    if (step.state === 'already-correct' || step.state === 'cannot-place') continue;
+    if (
+      step.state === 'already-correct' ||
+      step.state === 'cannot-place' ||
+      step.state === 'skipped-no-anchor'
+    ) {
+      continue;
+    }
     const next = step.edit.transform(current);
     if (next !== null) current = next;
   }
   return current;
 }
 
+/**
+ * Handle one Template row: report its plan and, in --apply mode, write back.
+ *
+ * `counters` are mutated rather than returned so the caller keeps the counts
+ * across rows; splitting this out keeps `main`'s branching readable.
+ */
+async function syncRow(client, row, apply, counters) {
+  const content = parseRowContent(row, counters);
+  if (content === null) return;
+
+  const holder = findPromptHolder(content);
+  if (!holder) {
+    console.log(`  ! ${row.name} — no prompt key found (llmPromptTemplate/promptTemplate)`);
+    counters.unhandled += 1;
+    return;
+  }
+
+  const text = holder.get();
+  const plan = planFor(text);
+  const pending = plan.filter((s) => isPending(s.state));
+  const blocked = plan.filter((s) => s.state === 'cannot-place');
+  const skipped = plan.filter((s) => s.state === 'skipped-no-anchor');
+
+  reportSkipped(row, skipped);
+
+  if (pending.length === 0 && blocked.length === 0) {
+    console.log(`  = ${row.name} — already up to date`);
+    return;
+  }
+
+  for (const step of pending) {
+    const verb = step.state === 'insert' ? 'insert' : 'replace';
+    console.log(`  ~ ${row.name} — will ${verb} ${step.edit.issue} ${step.edit.id}`);
+  }
+  for (const step of blocked) {
+    console.log(`  ? ${row.name} — cannot place ${step.edit.issue} ${step.edit.id}`);
+    counters.unhandled += 1;
+  }
+
+  if (!apply || pending.length === 0) return;
+  holder.set(applyPlan(text, plan));
+  await client.query('UPDATE "Template" SET content = $1 WHERE id = $2', [
+    JSON.stringify(content),
+    row.id,
+  ]);
+  counters.changed += 1;
+  console.log('    written.');
+}
+
+/** Parse a row's content JSON, or report it and count it as unhandled. */
+function parseRowContent(row, counters) {
+  try {
+    return typeof row.content === 'string' ? JSON.parse(row.content) : row.content;
+  } catch {
+    console.log(`  ! ${row.name} — content is not JSON; skipped, needs a human`);
+    counters.unhandled += 1;
+    return null;
+  }
+}
+
+/** States that an --apply run will write. */
+function isPending(state) {
+  return state !== 'already-correct' && state !== 'cannot-place' && state !== 'skipped-no-anchor';
+}
+
+/** Print one line per skipped edit, so a no-anchor template is visible. */
+function reportSkipped(row, skipped) {
+  for (const step of skipped) {
+    console.log(
+      `  - ${row.name} — skipped ${step.edit.issue} ${step.edit.id} (no anchor in prompt)`
+    );
+  }
+}
+
 async function main() {
   const apply = process.argv.includes('--apply');
-  const urlFlag = process.argv.indexOf('--url');
-  const connection = urlFlag !== -1 ? process.argv[urlFlag + 1] : process.env.DATABASE_URL;
-
+  const connection = resolveConnection();
   if (!connection) {
     console.error('[sync] No DATABASE_URL and no --url given. Nothing to connect to.');
     console.error('[sync] "Could not connect" is exit 2, never 0 — no evidence is not a pass.');
     process.exit(2);
   }
 
-  const client = new Client({ connectionString: connection });
-  try {
-    await client.connect();
-  } catch (error) {
-    console.error(`[sync] Could not connect: ${error.message}`);
-    process.exit(2);
-  }
-
-  let rows;
-  try {
-    ({ rows } = await client.query('SELECT id, name, content FROM "Template" ORDER BY name'));
-  } catch (error) {
-    console.error(`[sync] Could not read the Template table: ${error.message}`);
-    await client.end();
-    process.exit(2);
-  }
-
+  const client = await connectClient(connection);
+  const rows = await loadTemplateRows(client);
   if (rows.length === 0) {
     console.error('[sync] The Template table is empty. Refusing to report success on nothing.');
     await client.end();
@@ -166,57 +243,49 @@ async function main() {
 
   console.log(`[sync] ${rows.length} template(s); mode = ${apply ? 'APPLY' : 'DRY RUN'}\n`);
 
-  let changed = 0;
-  let unhandled = 0;
-
+  const counters = { changed: 0, unhandled: 0 };
   for (const row of rows) {
-    let content;
-    try {
-      content = typeof row.content === 'string' ? JSON.parse(row.content) : row.content;
-    } catch {
-      console.log(`  ! ${row.name} — content is not JSON; skipped, needs a human`);
-      unhandled += 1;
-      continue;
-    }
-
-    const holder = findPromptHolder(content);
-    if (!holder) {
-      console.log(`  ! ${row.name} — no prompt key found (llmPromptTemplate/promptTemplate)`);
-      unhandled += 1;
-      continue;
-    }
-
-    const text = holder.get();
-    const plan = planFor(text);
-    const pending = plan.filter(
-      (step) => step.state !== 'already-correct' && step.state !== 'cannot-place'
-    );
-    const blocked = plan.filter((step) => step.state === 'cannot-place');
-
-    if (pending.length === 0 && blocked.length === 0) {
-      console.log(`  = ${row.name} — already up to date`);
-      continue;
-    }
-
-    for (const step of pending) {
-      const verb = step.state === 'insert' ? 'insert' : 'replace';
-      console.log(`  ~ ${row.name} — will ${verb} ${step.edit.issue} ${step.edit.id}`);
-    }
-    for (const step of blocked) {
-      console.log(`  ? ${row.name} — cannot place ${step.edit.issue} ${step.edit.id}`);
-      unhandled += 1;
-    }
-
-    if (!apply || pending.length === 0) continue;
-    holder.set(applyPlan(text, plan));
-    await client.query('UPDATE "Template" SET content = $1 WHERE id = $2', [
-      JSON.stringify(content),
-      row.id,
-    ]);
-    changed += 1;
-    console.log('    written.');
+    await syncRow(client, row, apply, counters);
   }
+  const { changed, unhandled } = counters;
+  reportSummary(apply, changed, unhandled);
 
+  await client.end();
+  process.exit(unhandled > 0 ? 1 : 0);
+}
+
+/** The DATABASE_URL (or --url value), or undefined when neither is set. */
+function resolveConnection() {
+  const urlFlag = process.argv.indexOf('--url');
+  return urlFlag !== -1 ? process.argv[urlFlag + 1] : process.env.DATABASE_URL;
+}
+
+/** Connect a pg client, or exit 2 when the database is unreachable. */
+async function connectClient(connection) {
+  const client = new Client({ connectionString: connection });
+  try {
+    await client.connect();
+    return client;
+  } catch (error) {
+    console.error(`[sync] Could not connect: ${error.message}`);
+    process.exit(2);
+  }
+}
+
+/** Read every Template row, or exit 2 when the table cannot be read. */
+async function loadTemplateRows(client) {
+  try {
+    const { rows } = await client.query('SELECT id, name, content FROM "Template" ORDER BY name');
+    return rows;
+  } catch (error) {
+    console.error(`[sync] Could not read the Template table: ${error.message}`);
+    await client.end();
+    process.exit(2);
+  }
+}
+
+/** Print the closing lines of a run. */
+function reportSummary(apply, changed, unhandled) {
   console.log('');
   console.log(
     apply
@@ -226,9 +295,6 @@ async function main() {
   if (unhandled > 0) {
     console.log(`[sync] ${unhandled} item(s) need a human; see the '?' and '!' lines above.`);
   }
-
-  await client.end();
-  process.exit(unhandled > 0 ? 1 : 0);
 }
 
 // Only run when invoked directly, so the pure helpers above are importable.

@@ -86,10 +86,36 @@ describe('planFor', () => {
     expect(step?.state).toBe('already-correct');
   });
 
-  it('marks strategy-10 unplaceable when there is no numbered list', () => {
+  it('skips strategy-10 when there is no numbered list (#235)', () => {
+    // The E2E test template has no numbered strategy list. Nothing is wrong
+    // with the row and there is nowhere safe to insert, so this is a skip —
+    // not a '?' that makes the upgrade dry-run exit 1.
     const plan = planFor('一个没有编号策略的提示词');
     const step = plan.find((s) => s.edit.id === 'strategy-10');
+    expect(step?.state).toBe('skipped-no-anchor');
+  });
+  it('keeps cannot-place when a numbered list exists but has no 9. line', () => {
+    // AR-01: only a prompt with NO numbered list is a benign skip; a prompt
+    // that has a numbered strategy list yet lacks 9. is malformed and must
+    // still ask for a human.
+    const malformed = '策略：\n1. **认真回答** - 用户认真回答了问题\n2. **追问** - 继续追问';
+    const plan = planFor(malformed);
+    const step = plan.find((s) => s.edit.id === 'strategy-10');
     expect(step?.state).toBe('cannot-place');
+  });
+
+  it('reports an E2E template (e.g. 598-char prompt with no 9. line) as skipped, not blocked', () => {
+    // Shape of the real E2E auto-test template from #235: no numbered strategy
+    // list, and the follow-up cap literal is absent too, so the only edit is a
+    // no-anchor skip — the dry run must not exit 1 for such a row.
+    const e2e = '这是一段访谈机器人公司应用部署验收访谈（E2E 自动测试）的提示词。\n请按步骤提问。';
+    const plan = planFor(e2e);
+    const strategy = plan.find((s) => s.edit.id === 'strategy-10');
+    expect(strategy?.state).toBe('skipped-no-anchor');
+    expect(
+      plan.every((s) => s.state === 'skipped-no-anchor' || s.state === 'already-correct')
+    ).toBe(true);
+    expect(applyPlan(e2e, plan)).toBe(e2e);
   });
 });
 
@@ -123,7 +149,7 @@ describe('applyPlan', () => {
     expect(applyPlan(clean, planFor(clean))).toBe(clean);
   });
 
-  it('leaves the prompt untouched when strategy-10 cannot be placed', () => {
+  it('leaves the prompt untouched when strategy-10 has no anchor', () => {
     const noList = '只有 {{followupCount}}/{{maxFollowups}} 和一句 最多 2 次。';
     const result = applyPlan(noList, planFor(noList));
     // followup-cap still applies; strategy-10 must not corrupt the text.
