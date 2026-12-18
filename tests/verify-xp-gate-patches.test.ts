@@ -153,14 +153,29 @@ describe('verify-xp-gate-patches', () => {
 
   it('--fix does not invent a hook patch it cannot recognise', () => {
     // A future xp-gate may rewrite this line differently; --fix must not
-    // silently claim success when the anchor text is gone.
+    // silently claim success when the anchor text is gone, and the message
+    // must name the exact replacement so wording drift is self-service.
     writeFakeXpGate(RUNNER_PATCHED, '# the call was restructured upstream');
 
     const { status, output } = runVerifier('--fix');
 
     expect(status).toBe(1);
     expect(output).toContain('run with --fix to restore it');
+    expect(output).toContain('--timeout 3600000');
+    expect(output).toContain('RUN_TSX_TIMEOUT=3720s');
     expect(output).not.toContain('Restored');
+  });
+
+  it('documents the 120s shell margin behind the timeout budget (#250)', () => {
+    // The two literals are not equal on purpose: the runner timer (3600s) fires
+    // first, the outer wrapper (3720s) gives it 120s to finish and write the
+    // report. Pin both halves so a future edit cannot silently drop the margin.
+    writeFakeXpGate(RUNNER_PATCHED, HOOK_PATCHED);
+    const hookPath = path.join(fakeHome, '.config', 'xp-gate', 'hooks', 'pre-push');
+    const hook = fs.readFileSync(hookPath, 'utf-8');
+    expect(hook).toContain('RUN_TSX_TIMEOUT=3720s');
+    expect(hook).toContain('--timeout 3600000');
+    expect(3720 - 3600000 / 1000).toBe(120);
   });
 
   it('reports the regression guard when the runner has the old flatMap shape', () => {

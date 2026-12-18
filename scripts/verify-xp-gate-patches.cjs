@@ -36,10 +36,18 @@ const XPGATE = join(homedir(), '.config', 'xp-gate');
 const RUNNER = join(XPGATE, 'modules', 'mutation', 'runners', 'stryker-runner.ts');
 const HOOK = join(XPGATE, 'hooks', 'pre-push');
 
+// #250 timeout budget, single-sourced: the runner gets 60 minutes
+// (gate-m --timeout, milliseconds), the outer shell wrapper gets the same
+// 3600s plus a 120s margin so the runner can be terminated by its own timer
+// and still write a report instead of being SIGKILLed by the wrapper.
+const RUNNER_TIMEOUT_MS = 3_600_000;
+const SHELL_MARGIN_SECONDS = 120;
+const RUNNER_TIMEOUT_SECONDS = RUNNER_TIMEOUT_MS / 1000;
+const SHELL_TIMEOUT_SECONDS = RUNNER_TIMEOUT_SECONDS + SHELL_MARGIN_SECONDS;
+
 const ORIGINAL_HOOK_CALL =
   'RUN_TSX_TIMEOUT=600s run_tsx "$MUTATION_SCRIPT" --changed-files "$CHANGED_SOURCE_FILES" > "$MUTATION_OUTPUT" 2>&1';
-const PATCHED_HOOK_CALL =
-  'RUN_TSX_TIMEOUT=3720s run_tsx "$MUTATION_SCRIPT" --changed-files "$CHANGED_SOURCE_FILES" --timeout 3600000 > "$MUTATION_OUTPUT" 2>&1';
+const PATCHED_HOOK_CALL = `RUN_TSX_TIMEOUT=${SHELL_TIMEOUT_SECONDS}s run_tsx "$MUTATION_SCRIPT" --changed-files "$CHANGED_SOURCE_FILES" --timeout ${RUNNER_TIMEOUT_MS} > "$MUTATION_OUTPUT" 2>&1`;
 
 function readOrNull(path) {
   try {
@@ -174,11 +182,13 @@ for (const check of checks) {
       say('         restored.');
       restoredCount += 1;
     } else {
-      say('         run with --fix to restore it.');
+      say('         run with --fix to restore it, or update the call in the hook to:');
+      say(`         ${PATCHED_HOOK_CALL}`);
       failures += 1;
     }
   } else {
-    say('         run with --fix to restore it.');
+    say('         run with --fix to restore it, or update the call in the hook to:');
+    say(`         ${PATCHED_HOOK_CALL}`);
     failures += 1;
   }
 }
