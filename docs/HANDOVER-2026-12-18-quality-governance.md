@@ -1,7 +1,7 @@
 # 交接文档 — dialog-survey 质量门禁持续治理
 
 > 生成时间：2026-12-18 · 会话轮次：约 85 轮（上下文已严重膨胀，本文件供新任务接续）
-> 主工作区：`/home/bull/projects/dialog-survey`，分支 `master`，HEAD `5195f2e`
+> 主工作区：`/home/bull/projects/dialog-survey`，分支 `master`，HEAD `0df40cb`
 > 已发布版本：**v1.19.4**
 
 ---
@@ -12,8 +12,8 @@
 
 - **交付链已闭合**：PR #252 已合并、v1.19.4 已发布、master 文档提交已推送且 CI 全绿。
 - **首次真正 hosted CI 已跑通**：PR #252 run 50079087037 全部成功（Font Asset pass、Unit Tests pass、Coverage pass、Mutation advisory pass 25m6s、E2E/Integration/Security/Smoke pass）。
-- **已关闭 issue**：#234、#236、#245、#247、#251。
-- **仍未完成的持续治理**：Gate 4 从 40 条降到 **30 条 warning**（未归零）、#243 CSP nonce 重新引入、#235 升级脚本 dry-run 问题、#248 required-check enrollment、#250 本地 pre-push Gate M 超时策略、#239 依赖治理 PR 冲突、9 个 Dependabot PR 待审。
+- **已关闭 issue**：#234、#236、#245、#247、#251、**#250（PR #262，2026-12-18 合并）**。
+- **仍未完成的持续治理**：Gate 4 从 40 条降到 **30 条 warning**（未归零）、#243 CSP nonce 重新引入、#235 升级脚本 dry-run 问题、#248 required-check enrollment（API 仍 403）、#239 依赖治理 PR 冲突、9 个 Dependabot PR 待审。
 
 ---
 
@@ -62,7 +62,7 @@
 
 | 优先级 | 项 | 说明 |
 |---|---|---|
-| P1 | **#250 Gate M 本地超时策略** | pre-push 120s 超时被当 warning 放行，属于“假通过”风险；可提高/参数化调度超时或分片，不改 mutation 阈值（见 `~/.config/xp-gate/hooks/pre-push` 与 `scripts/mutation-test.mjs`） |
+| ~~P1~~ | **#250 Gate M 本地超时策略** — ✅ 已关闭（PR #262 / `0df40cb`） | `hooks/pre-push` 的 TypeScript Gate M 调用显式带 `--timeout 3600000`（外层 `RUN_TSX_TIMEOUT=3720s`，120s 余量）；`verify-xp-gate-patches.cjs` 区分 exact/partial/already-patched/unknown 四种 hook 状态，未知措辞时打印精确替换行；`scripts/patch-gate-m-timeout.mjs` 为独立幂等 applier；14 个测试；Delphi 3 轮 100% APPROVED；hosted CI（PR #262）13/13 全绿 |
 | P1 | **#248 required-check enrollment** | master 已有 4 个 required checks，但当前 token 调 branch-protection API 403，需管理员确认 `Font Asset (LFS bytes present)` 是否在列 |
 | P1 | **#249 / #240 Gate 4 剩余 30 条** | 未归零；按文件处理：admin reports/templates 长路由、plans/templates API 长路由、God Class/SRP/DIP、duplication；禁止改 baseline/阈值 |
 | P2 | **#243 CSP nonce 重新引入** | 修 `reply.locals` 传输（`@fastify/view` 在 onRequest 重置 locals），决定 data-action 委托层去留；背景见 `docs/adr/ADR-0002-csp-unsafe-eval-and-nonce.md` |
