@@ -54,6 +54,18 @@ const runnerSource = readOrNull(RUNNER);
 
 const checks = [
   {
+    name: 'stryker-runner: --mutate joined with a comma',
+    file: RUNNER,
+    // Upstream fixed the repeated-flag bug. The positive marker is the fixed
+    // call shape; the old shape appears only in a JSDoc example, so it is
+    // matched as executable code (not in comments) to keep a regression
+    // guard without tripping on the documentation.
+    marker: "files.join(',')",
+    absent: 'options.files.flatMap',
+    symptom: 'only the last changed file is mutated; the others score 0 and BLOCK the push',
+    fixable: false,
+  },
+  {
     name: 'stryker-runner: config passed as a positional argument',
     file: RUNNER,
     marker: '...(configPath ? [configPath] : [])',
@@ -86,20 +98,40 @@ const checks = [
  * `run_tsx ...`; both forms are replaced with the explicit budget.
  */
 function restoreHookTimeout(source) {
-  if (source.includes(PATCHED_HOOK_CALL)) return { ok: true, changed: false, source };
+  if (source.includes(PATCHED_HOOK_CALL))
+    return { ok: true, changed: false, source, reason: 'already-patched' };
   const replaced = source.replace(ORIGINAL_HOOK_CALL, PATCHED_HOOK_CALL);
-  if (replaced !== source) return { ok: true, changed: true, source: replaced };
-  // Older hook wording without the explicit file list (pre-#404 templates).
-  const loose =
-    /RUN_TSX_TIMEOUT=600s run_tsx\s+"?\$MUTATION_SCRIPT"? --changed-files "\$CHANGED_SOURCE_FILES"> "\$MUTATION_OUTPUT" 2>&1/;
-  if (loose.test(source)) {
+  if (replaced !== source) return { ok: true, changed: true, source: replaced, reason: 'exact' };
+  // Any gate-m line that carries the right arguments but not our explicit
+  // --timeout is a partial/older patch. Rewrite it regardless of quoting or
+  // timeout wrapper so the verifier never reports OK on a half-patched hook.
+  const partial =
+    /RUN_TSX_TIMEOUT=\d+s run_tsx\s+"?\$MUTATION_SCRIPT"? --changed-files "\$CHANGED_SOURCE_FILES"(?! --timeout \d+) > "\$MUTATION_OUTPUT" 2>&1/;
+  if (partial.test(source)) {
     return {
       ok: true,
       changed: true,
-      source: source.replace(loose, PATCHED_HOOK_CALL),
+      source: source.replace(partial, PATCHED_HOOK_CALL),
+      reason: 'partial',
     };
   }
-  return { ok: false, changed: false, source };
+  return { ok: false, changed: false, source, reason: 'anchor-missing' };
+}
+
+/**
+ * Source text with comment-only lines removed, so a regression marker that also
+ * appears in a JSDoc example is not mistaken for live code (measured: the
+ * upstream runner keeps the old `options.files.flatMap` shape in its comment
+ * explaining the fix).
+ */
+function sourceCode(source) {
+  return source
+    .split('\n')
+    .filter((line) => {
+      const trimmed = line.trim();
+      return !trimmed.startsWith('//') && !trimmed.startsWith('*') && !trimmed.startsWith('/*');
+    })
+    .join('\n');
 }
 
 let failures = 0;
@@ -110,6 +142,14 @@ for (const check of checks) {
   if (source === null) {
     say(`SKIP     ${check.name}`);
     say(`         ${check.file} not found — is xp-gate installed?`);
+    continue;
+  }
+  if (check.absent !== undefined && sourceCode(source).includes(check.absent)) {
+    say(`MISSING  ${check.name}`);
+    say(`         ${check.file}`);
+    say(`         symptom: ${check.symptom}`);
+    say('         needs a manual edit; see AGENTS.md (Gate M patches).');
+    failures += 1;
     continue;
   }
   if (source.includes(check.marker)) {

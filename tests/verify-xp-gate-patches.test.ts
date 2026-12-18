@@ -34,7 +34,7 @@ const RUNNER_PATCHED = [
   "      'run',",
   '      ...(configPath ? [configPath] : []),',
   "      '--mutate',",
-  "      options.files.join(','),",
+  "      files.join(','),",
   '    ];',
   '    return args;',
   '  }',
@@ -161,6 +161,55 @@ describe('verify-xp-gate-patches', () => {
     expect(status).toBe(1);
     expect(output).toContain('run with --fix to restore it');
     expect(output).not.toContain('Restored');
+  });
+
+  it('reports the regression guard when the runner has the old flatMap shape', () => {
+    writeFakeXpGate(
+      RUNNER_STUB.replace('return args;', "return options.files.flatMap(f => ['--mutate', f]);"),
+      HOOK_PATCHED
+    );
+
+    const { status, output } = runVerifier();
+
+    expect(status).toBe(1);
+    expect(output).toContain('MISSING  stryker-runner: --mutate joined with a comma');
+  });
+
+  it('does not let a JSDoc mention of the old shape fail the regression guard', () => {
+    writeFakeXpGate(
+      RUNNER_PATCHED.replace(
+        'class StrykerRunner {',
+        "// old: options.files.flatMap(f => ['--mutate', f])\nclass StrykerRunner {"
+      ),
+      HOOK_PATCHED
+    );
+
+    const { status } = runVerifier();
+    expect(status).toBe(0);
+  });
+
+  it('--fix repairs a partially patched hook (wrong timeout wrapper, no --timeout)', () => {
+    const partial = HOOK_ORIGINAL.replace('RUN_TSX_TIMEOUT=600s', 'RUN_TSX_TIMEOUT=900s');
+    writeFakeXpGate(RUNNER_PATCHED, partial);
+
+    const before = runVerifier();
+    expect(before.status).toBe(1);
+
+    const fixed = runVerifier('--fix');
+    expect(fixed.status).toBe(0);
+    expect(fixed.output).toContain('Restored 1 patch');
+    const hookPath = path.join(fakeHome, '.config', 'xp-gate', 'hooks', 'pre-push');
+    expect(fs.readFileSync(hookPath, 'utf-8')).toContain('--timeout 3600000');
+  });
+
+  it('--fix is a clean no-op when the patch is already applied', () => {
+    writeFakeXpGate(RUNNER_PATCHED, HOOK_PATCHED);
+
+    const fixed = runVerifier('--fix');
+
+    expect(fixed.status).toBe(0);
+    expect(fixed.output).not.toContain('Restored');
+    expect(fixed.output).toContain('All Gate M patches are in place');
   });
 
   it('skips cleanly when xp-gate is not installed', () => {
