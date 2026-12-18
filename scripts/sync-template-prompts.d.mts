@@ -25,7 +25,12 @@ export interface Edit {
   transform: (text: string) => string | null;
 }
 
-export type PlanState = 'already-correct' | 'cannot-place' | 'insert' | 'replace';
+export type PlanState =
+  | 'already-correct'
+  | 'cannot-place'
+  | 'skipped-no-anchor'
+  | 'insert'
+  | 'replace';
 
 export interface PlanStep {
   edit: Edit;
