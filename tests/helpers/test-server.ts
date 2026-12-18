@@ -6,6 +6,7 @@ import fastifyMultipart from '@fastify/multipart';
 import fastifyView from '@fastify/view';
 import Fastify, { type FastifyInstance } from 'fastify';
 import nunjucks from 'nunjucks';
+import { addSecurityHeadersHook } from '../../src/server.js';
 import type { PrismaClient } from '../../src/utils/prisma-client.js';
 
 import { adminTemplatesRoutes } from '../../src/api/admin-templates.js';
@@ -132,19 +133,10 @@ export async function createTestServer(): Promise<TestServer> {
 
   // Skip rate limiting in tests (fastify.inject() bypasses it anyway)
 
-  // Content-Security-Policy header
-  fastify.addHook('onSend', (_request, reply, payload, done) => {
-    reply.header(
-      'Content-Security-Policy',
-      "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net; " +
-        "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; " +
-        "img-src 'self' data:; " +
-        "font-src 'self'; " +
-        "connect-src 'self'"
-    );
-    done(null, payload);
-  });
+  // Security headers from the PRODUCTION hook, not a copied string: the old copy
+  // here could never disagree with production (the reason #125's unsafe-eval
+  // regression went unnoticed for five months, see tests/csp-header.test.ts).
+  addSecurityHeadersHook(fastify);
 
   // Skip cron jobs in tests
 

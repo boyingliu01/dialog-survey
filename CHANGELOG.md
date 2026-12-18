@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.19.4](https://github.com/boyingliu01/dialog-survey/compare/v1.19.3...v1.19.4) (2026-12-17)
+
+### Bug Fixes
+
+* **dingtalk:** report a non-2xx send as a failure instead of a delivery ([9165277](https://github.com/boyingliu01/dialog-survey/commit/9165277eb9354803993e938a292c13ed707b9dbe))
+* **interview:** stop re-sending delivered replies on every restart ([1689fbd](https://github.com/boyingliu01/dialog-survey/commit/1689fbd776940ecbd883960b2c152988a6019b96)), closes [#234](https://github.com/boyingliu01/dialog-survey/issues/234)
+* **security:** close the three nonce-policy gaps the walkthrough found ([ab40a1a](https://github.com/boyingliu01/dialog-survey/commit/ab40a1a2bfdda6e730d3caed93bfebea96b4c5c5)), closes [#125](https://github.com/boyingliu01/dialog-survey/issues/125)
+* **security:** restore real CSP protection with a per-request nonce ([d636c03](https://github.com/boyingliu01/dialog-survey/commit/d636c03d2787e4189c0481f0a6d31312f85d5e2e)), closes [#125](https://github.com/boyingliu01/dialog-survey/issues/125)
+* **security:** revert the CSP nonce, which silently disabled the admin UI ([52b3fcd](https://github.com/boyingliu01/dialog-survey/commit/52b3fcd564a016186c02567d06484814f759357d))
+
 ## Unreleased
 
 ### Bug Fixes
