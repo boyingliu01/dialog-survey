@@ -2,6 +2,7 @@
 // tests/static-assets.test.ts (real HTTP requests against a real Fastify
 // instance) and by every e2e suite through tests/e2e/helpers/e2e-server.ts.
 // A src/server.test.ts would restate what those already prove.
+import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, dirname, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -280,14 +281,21 @@ function checkAdminPasswordHash(): void {
  *
  * @param nonce Per-request random token, also exposed to templates as `cspNonce`.
  */
-export function buildContentSecurityPolicy(): string {
+export function buildContentSecurityPolicy(nonce: string): string {
   // `'unsafe-inline'` stays in the list for ONE reason: it is the fallback for
   // browsers without CSP Level 3 nonce support. Level-3 browsers ignore it
   // whenever a nonce is present; older ones still get the old behaviour rather
   // than a blank page.
+  //
+  // An EMPTY nonce omits the nonce source entirely (#243 AR-01): `'nonce-'`
+  // is still a nonce-source token under CSP Level 3, so it would suppress
+  // `'unsafe-inline'` for every script while matching nothing — the header
+  // would block the app's own inline scripts. Without a nonce the header is
+  // the pre-nonce policy: functional, and at least consistent with the body.
+  const nonceSource = nonce ? ` 'nonce-${nonce}'` : '';
   return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net",
+    `script-src 'self'${nonceSource} 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net`,
     "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
     "img-src 'self' data:",
     "font-src 'self'",
@@ -312,11 +320,71 @@ declare module 'fastify' {
   }
 }
 
-export function addSecurityHeadersHook(fastify: FastifyInstance): void {
+/**
+ * Per-request CSP nonce.
+ *
+ * The entropy source is `crypto.randomBytes` (Node's CSPRNG), not `Math.random`:
+ * a predictable nonce is equivalent to no nonce, because an attacker who can
+ * guess it can tag their own injected script with it. 16 bytes = 128 bits,
+ * base64url so it is CSP-safe.
+ */
+function createCspNonce(): string {
+  return randomBytes(16).toString('base64url');
+}
+
+export function addSecurityHeadersHook(
+  fastify: FastifyInstance,
+  nonceFactory: () => string = createCspNonce
+): void {
+  // Registered AFTER @fastify/view: its own onRequest resets `reply.locals = {}`
+  // on every request, so a hook registered before the plugin would have its value
+  // wiped (that is exactly how the first nonce attempt broke the admin UI). This
+  // hook runs later and sets the value the view plugin will merge into the render
+  // context as `cspNonce` (the same object `{{ cspNonce }}` reads in templates).
+  fastify.addHook('onRequest', (_request, reply, done) => {
+    reply.locals.cspNonce = nonceFactory();
+    done();
+  });
   fastify.addHook('onSend', (_request, reply, payload, done) => {
+    detectLostNonce(reply, payload);
     applySecurityHeaders(reply);
     done(null, payload);
   });
+}
+
+/**
+ * Fail loud when a render lost the nonce (#243 AR-02 / TC-01 / FC-02 / FC-03).
+ *
+ * The transport depends on hook ORDER relative to @fastify/view's own onRequest
+ * reset. That ordering is an implementation detail of a dependency; if an
+ * upgrade moves the reset (e.g. into onSend), every page would render
+ * `nonce=""` while the header advertises a real nonce — scripts blocked, UI
+ * silently dead, and only a real browser would notice. Logging at error level
+ * here turns that silent breakage into a visible one on the first request.
+ *
+ * Scope: only `<script>` tags are inspected, and only the nonce attribute on
+ * them — a `nonce` attribute elsewhere on the page is unrelated to CSP and must
+ * not trip the detector (FC-02). When the hook never ran, `expected` is absent
+ * and the check reports the missing transport loudly (FC-03); it never
+ * conflates "no nonce rendered" with "a different nonce rendered".
+ */
+function detectLostNonce(reply: FastifyReply, payload: unknown): void {
+  if (!isHtmlResponse(reply) || typeof payload !== 'string') return;
+  const expected = reply.locals.cspNonce;
+  const scriptNonces = Array.from(
+    payload.matchAll(/<script\b[^>]*\bnonce="([^"]*)"/g),
+    (m) => m[1]
+  );
+  if (scriptNonces.length === 0) return;
+  const allMatch =
+    typeof expected === 'string' &&
+    expected.length > 0 &&
+    scriptNonces.every((value) => value === expected);
+  if (allMatch) return;
+  error(
+    'CSP nonce missing or mismatched on <script> tags — the nonce hook no longer runs after @fastify/view reset reply.locals',
+    { url: reply.request.url }
+  );
 }
 
 function applySecurityHeaders(reply: FastifyReply): void {
@@ -326,7 +394,7 @@ function applySecurityHeaders(reply: FastifyReply): void {
     // `?? ''` is unreachable in practice (onRequest always ran), but a header
     // built from `undefined` would read `nonce-undefined` — a valid-looking CSP
     // that silently matches nothing. An empty nonce is at least visibly wrong.
-    buildContentSecurityPolicy()
+    buildContentSecurityPolicy(reply.locals.cspNonce ?? '')
   );
 }
 
