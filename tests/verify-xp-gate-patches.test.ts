@@ -38,15 +38,15 @@ const RUNNER_PATCHED = [
   '    ];',
   '    return args;',
   '  }',
-  '  private fromAggregates(parsed) { return parsed; }',
-  '  private fromMutantList(parsed) { return parsed; }',
+  '  private parseLegacyAggregate(parsed) { return parsed; }',
+  '  private aggregateFromMutants(parsed) { return parsed; }',
   '}',
 ].join('\n');
 
 const HOOK_ORIGINAL =
-  '        RUN_TSX_TIMEOUT=600s run_tsx $MUTATION_SCRIPT --changed-files "$CHANGED_SOURCE_FILES" > "$MUTATION_OUTPUT" 2>&1';
+  '        RUN_TSX_TIMEOUT=600s run_tsx "$MUTATION_SCRIPT" --changed-files "$CHANGED_SOURCE_FILES" > "$MUTATION_OUTPUT" 2>&1';
 const HOOK_PATCHED =
-  '        RUN_TSX_TIMEOUT=3720s run_tsx $MUTATION_SCRIPT --changed-files "$CHANGED_SOURCE_FILES" --timeout 3600000 > "$MUTATION_OUTPUT" 2>&1';
+  '        RUN_TSX_TIMEOUT=3720s run_tsx "$MUTATION_SCRIPT" --changed-files "$CHANGED_SOURCE_FILES" --timeout 3600000 > "$MUTATION_OUTPUT" 2>&1';
 
 let fakeHome: string;
 let originalHome: string | undefined;
@@ -105,17 +105,17 @@ describe('verify-xp-gate-patches', () => {
     expect(output).not.toContain('MISSING');
   });
 
-  it('reports a missing --mutate join and names the consequence', () => {
+  it('reports a missing config-as-positional-argument fix', () => {
     writeFakeXpGate(RUNNER_STUB, HOOK_PATCHED);
 
     const { status, output } = runVerifier();
 
     expect(status).toBe(1);
-    expect(output).toContain('MISSING  stryker-runner: --mutate joined with a comma');
-    expect(output).toContain('only the last changed file is mutated');
+    expect(output).toContain('MISSING  stryker-runner: config passed as a positional argument');
+    expect(output).toContain("unknown option '--config'");
   });
 
-  it('reports the missing schema-1.0 aggregation step', () => {
+  it('reports a missing aggregation from the mutant list', () => {
     writeFakeXpGate(RUNNER_STUB, HOOK_PATCHED);
 
     const { status, output } = runVerifier();
@@ -168,5 +168,42 @@ describe('verify-xp-gate-patches', () => {
 
     expect(status).toBe(0);
     expect(output).toContain('not found — is xp-gate installed?');
+  });
+});
+
+describe('patch-gate-m-timeout (issue #250)', () => {
+  beforeEach(() => {
+    fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'xp-gate-verify-'));
+    originalHome = process.env['HOME'];
+  });
+
+  afterEach(() => {
+    fs.rmSync(fakeHome, { recursive: true, force: true });
+    if (originalHome !== undefined) process.env['HOME'] = originalHome;
+  });
+
+  it('reports the stock hook as needing the timeout patch', () => {
+    writeFakeXpGate(RUNNER_PATCHED, HOOK_ORIGINAL);
+
+    const { status, output } = runVerifier();
+
+    expect(status).toBe(1);
+    expect(output).toContain(
+      'MISSING  pre-push: explicit --timeout for the TypeScript mutation gate'
+    );
+    expect(output).toContain('run with --fix to restore it');
+  });
+});
+
+describe('patch-gate-m-timeout script (#250)', () => {
+  // Keeps the standalone applier honest: the verifier's --fix and the script
+  // must agree on the exact replacement text, or one of them silently stops
+  // matching after an xp-gate update.
+  it('exports the same original and patched call as the verifier expects', async () => {
+    // @ts-expect-error - patch-gate-m-timeout.mjs has no type declarations (same pattern as mutation-testing.test.ts)
+    const mod = await import('../scripts/patch-gate-m-timeout.mjs');
+    expect(mod.ORIGINAL_CALL).toContain('RUN_TSX_TIMEOUT=600s run_tsx "$MUTATION_SCRIPT"');
+    expect(mod.PATCHED_CALL).toContain('--timeout 3600000');
+    expect(mod.PATCHED_CALL).toContain('RUN_TSX_TIMEOUT=3720s');
   });
 });
