@@ -1,7 +1,7 @@
 # 交接文档 — dialog-survey 质量门禁持续治理
 
 > 生成时间：2026-12-18 · 会话轮次：约 85 轮（上下文已严重膨胀，本文件供新任务接续）
-> 主工作区：`/home/bull/projects/dialog-survey`，分支 `master`，HEAD `c11338c`
+> 主工作区：`/home/bull/projects/dialog-survey`，分支 `master`，HEAD `8e08fa6`
 > 已发布版本：**v1.19.4**
 
 ---
@@ -12,8 +12,8 @@
 
 - **交付链已闭合**：PR #252 已合并、v1.19.4 已发布、master 文档提交已推送且 CI 全绿。
 - **首次真正 hosted CI 已跑通**：PR #252 run 50079087037 全部成功（Font Asset pass、Unit Tests pass、Coverage pass、Mutation advisory pass 25m6s、E2E/Integration/Security/Smoke pass）。
-- **已关闭 issue**：#234、#236、#245、#247、#251、**#250（PR #262，2026-12-18 合并）**。
-- **仍未完成的持续治理**：Gate 4 从 40 条降到 **30 条 warning**（未归零）、#243 CSP nonce 重新引入、#235 升级脚本 dry-run 问题、#248 required-check enrollment（API 仍 403）、#239 依赖治理 PR 冲突、9 个 Dependabot PR 待审。
+- **已关闭 issue**：#234、#236、#245、#247、#251、#250（PR #262）、**#235（PR #264，2026-12-18 合并）**。
+- **仍未完成的持续治理**：Gate 4 从 40 条降到 **29 条 warning**（未归零）、#243 CSP nonce 重新引入、#248 required-check enrollment（API 仍 403）、#239 依赖治理 PR 冲突、9 个 Dependabot PR 待审。
 
 ---
 
@@ -67,7 +67,7 @@
 | P1 | **#248 required-check enrollment** | master 已有 4 个 required checks，但当前 token 调 branch-protection API 403，需管理员确认 `Font Asset (LFS bytes present)` 是否在列 |
 | P1 | **#249 / #240 Gate 4 剩余 30 条** | 未归零；按文件处理：admin reports/templates 长路由、plans/templates API 长路由、God Class/SRP/DIP、duplication；禁止改 baseline/阈值 |
 | P2 | **#243 CSP nonce 重新引入** | 修 `reply.locals` 传输（`@fastify/view` 在 onRequest 重置 locals），决定 data-action 委托层去留；背景见 `docs/adr/ADR-0002-csp-unsafe-eval-and-nonce.md` |
-| P2 | **#235 升级脚本** | `sync-template-prompts` 无法处理无 `9.` 行的 E2E 模板，dry-run 必退出 1，与升级文档矛盾 |
+| ~~P2~~ | **#235 升级脚本** — ✅ 已关闭（PR #264 / `8e08fa6`） | 无编号列表的模板（E2E 自动测试）→ `skipped-no-anchor`（`-` 行、不计 `unhandled`、dry-run 退出 0）；有编号列表但缺 `9.` 行 → 仍 `cannot-place`（需人工）；升级文档补 `-` 符号与 E2E 期望；`main` CCN 21→6；18 测试；Delphi 2 轮 100% APPROVED |
 | P2 | **依赖 PR** | 9 个 Dependabot PR（#253–#261）按顺序小步审合并；#239（旧 dependency hygiene）已 CONFLICTING，确认是否关闭或重做 |
 | P3 | 4 个 runtime skipped tests | `gate-tools-pin` x2、`release-hook-key` x1、`release.integration` x1，均为环境诊断测试，已在 #251 记录原因 |
 
