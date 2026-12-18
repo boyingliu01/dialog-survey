@@ -282,6 +282,10 @@ describe('CSP nonce through the real app (#243)', () => {
       const nonces = Array.from(res.body.matchAll(/<script[^>]*\bnonce="([^"]*)"/g), (m) => m[1]);
       expect(nonces.length).toBeGreaterThan(0);
       for (const n of nonces) expect(n).toBe(nonce);
+      // HTMX re-creates inline scripts on fragment swaps; the browser hides the
+      // nonce attribute from innerHTML-parsed nodes, so the shell must publish
+      // the nonce via htmx.config.inlineScriptNonce (#243).
+      expect(res.body).toContain('htmx.config.inlineScriptNonce = document.currentScript');
     } finally {
       await result.fastify.close();
       vi.unstubAllEnvs();

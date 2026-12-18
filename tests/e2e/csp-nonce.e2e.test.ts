@@ -108,12 +108,10 @@ describe.skipIf(!hasPlaywrightBrowser())('CSP nonce in a real browser (#243)', (
     const headerNonce = /'nonce-([^']+)'/.exec(csp)?.[1];
     expect(headerNonce).toBeTruthy();
 
-    // Every <script nonce> attribute must carry the same non-empty value as the
-    // header: this is theatre #243's first attempt got wrong (attribute present,
-    // value empty).
-    const pageNonces = (await page.evaluate(
-      "Array.from(document.querySelectorAll('script')).map((s) => s.getAttribute('nonce') ?? '')"
-    )) as string[];
+    // Read the RAW response HTML, not the DOM: Chromium hides the nonce content
+    // attribute from DOM APIs (getAttribute('nonce') returns '' by design).
+    const rawHtml = (await response?.body())?.toString('utf-8') ?? '';
+    const pageNonces = Array.from(rawHtml.matchAll(/<script[^>]*\bnonce="([^"]*)"/g), (m) => m[1]);
     expect(pageNonces.length).toBeGreaterThan(0);
     for (const nonce of pageNonces) {
       expect(nonce).toBe(headerNonce);
@@ -124,6 +122,36 @@ describe.skipIf(!hasPlaywrightBrowser())('CSP nonce in a real browser (#243)', (
     // this was `undefined` because CSP blocked the script.
     const fnType = (await page.evaluate('typeof window.reanalyzeInterview')) as string;
     expect(fnType).toBe('function');
+  });
+
+  it('keeps inline scripts executable after an HTMX fragment swap', async () => {
+    // Fragment scripts arrive via innerHTML; the browser hides their nonce
+    // attribute, so HTMX must re-stamp them from htmx.config.inlineScriptNonce
+    // (set by the shell). Without it the reanalyze button is silently dead.
+    await page.goto(`${baseUrl}/admin`, { waitUntil: 'load' });
+    const interviewId = interviewIds[0];
+    await page.evaluate(
+      (id) =>
+        new Promise<void>((resolve, reject) => {
+          const host = globalThis as unknown as {
+            htmx: { ajax: (method: string, url: string, cfg: object) => Promise<unknown> };
+          };
+          host.htmx
+            .ajax('GET', `/admin/content/reports/${id}`, {
+              target: '#main-content',
+              swap: 'innerHTML',
+            })
+            .then(
+              () => resolve(),
+              (err: unknown) => reject(err)
+            );
+        }),
+      interviewId
+    );
+    const fnType = (await page.evaluate('typeof window.reanalyzeInterview')) as string;
+    expect(fnType).toBe('function');
+    const configNonce = (await page.evaluate('window.htmx.config.inlineScriptNonce')) as string;
+    expect(configNonce).toBeTruthy();
   });
 
   it('reuses no nonce across requests', async () => {
