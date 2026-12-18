@@ -49,6 +49,16 @@
   </main>
 
   <script nonce="{{ cspNonce }}">
+  // HTMX re-creates inline scripts on fragment swaps; the browser hides the
+  // nonce attribute from innerHTML-parsed nodes, so re-created scripts lose it
+  // and CSP blocks them. Give HTMX the request's nonce explicitly (#243).
+  if (window.htmx) {
+    // Read the nonce from the executing script's IDL property: the browser hides
+    // the content attribute from DOM/CSS selectors, but .nonce remains readable
+    // here — publishing it as a data-* attribute would defeat nonce hiding.
+    window.htmx.config.inlineScriptNonce = document.currentScript ? document.currentScript.nonce : '';
+  }
+
     // Global HTMX error handler: show error responses (4xx/5xx) as toast
     document.body.addEventListener('htmx:afterOnLoad', function(evt) {
       const xhr = evt.detail.xhr;
