@@ -128,7 +128,7 @@ export function isPackageResolvable(name: string): boolean {
   }
 }
 
-function createLoggerConfig(isProduction: boolean): Record<string, unknown> {
+export function createLoggerConfig(isProduction: boolean): Record<string, unknown> {
   if (isProduction) {
     return { level: LOG_LEVEL };
   }
@@ -157,7 +157,7 @@ interface NunjucksEngine {
   configure(templatesDir: string | string[], opts: Record<string, unknown>): nunjucks.Environment;
 }
 
-function createNunjucksEngine(): NunjucksEngine {
+export function createNunjucksEngine(): NunjucksEngine {
   return {
     ...nunjucks,
     configure(templatesDir: string | string[], opts: Record<string, unknown>) {
@@ -198,7 +198,7 @@ function createDingTalkStreamClientOrWarn(): DingTalkStreamClient | undefined {
   return DingTalkStreamClient.fromEnv();
 }
 
-function assertSessionEnv(): { secret: string; salt: string } {
+export function assertSessionEnv(): { secret: string; salt: string } {
   const secret = process.env['SESSION_SECRET'];
   if (!secret || secret.length < 32) {
     throw new Error('SESSION_SECRET must be at least 32 characters');
@@ -227,7 +227,7 @@ function assertSessionEnv(): { secret: string; salt: string } {
  * explicitly. A *truncated* hash is recognisable and gets a message naming the
  * fix.
  */
-function checkAdminPasswordHash(): void {
+export function checkAdminPasswordHash(): void {
   const hash = process.env['ADMIN_PASSWORD_HASH'];
   if (!hash) return;
 
@@ -462,7 +462,7 @@ async function registerApiRoutes(
  * an upload's metadata), and Fastify refuses an unknown content type outright.
  * Accepting them costs nothing and keeps those callers from 415ing.
  */
-function registerBodyParsers(fastify: FastifyInstance): void {
+export function registerBodyParsers(fastify: FastifyInstance): void {
   fastify.addContentTypeParser(
     ['application/xml', 'text/xml', 'text/csv'],
     { parseAs: 'string' },
@@ -547,7 +547,7 @@ async function registerSecurityPlugins(
  * Registered at the ROOT context so every child context inherits them on ready();
  * the placement here is for readability, not for hook scoping.
  */
-async function registerObservability(fastify: FastifyInstance): Promise<void> {
+export async function registerObservability(fastify: FastifyInstance): Promise<void> {
   await fastify.register(metricsRoutes);
   fastify.addHook('onRequest', metricsOnRequest);
   fastify.addHook('onResponse', metricsOnResponse);
@@ -560,7 +560,7 @@ async function registerObservability(fastify: FastifyInstance): Promise<void> {
  * the hook entirely, so it would only add cost to every test without exercising
  * anything.
  */
-async function registerAdminAndRateLimit(fastify: FastifyInstance): Promise<void> {
+export async function registerAdminAndRateLimit(fastify: FastifyInstance): Promise<void> {
   await fastify.register(adminAuthRoutes);
   if (NODE_ENV === 'test') return;
 
@@ -582,7 +582,7 @@ async function registerAdminAndRateLimit(fastify: FastifyInstance): Promise<void
  * is being awaited -- so shutdown can wait for a cleanup that is mid-flight instead
  * of disconnecting Prisma underneath it.
  */
-function scheduleAuditCleanup(
+export function scheduleAuditCleanup(
   auditCleanup: AuditCleanupService,
   activeTasks: Set<Promise<unknown>>
 ): ReturnType<typeof cron.schedule> {
@@ -621,7 +621,7 @@ function scheduleAuditCleanup(
  * `nudgeCount`, so a failed delivery counts against the cap on purpose — otherwise a
  * broken credential would resend the same nudge every hour until the interview ended.
  */
-async function sendTimeoutNudge(userId: string, content: string): Promise<void> {
+export async function sendTimeoutNudge(userId: string, content: string): Promise<void> {
   const result = await messageSender.sendTextMessage([userId], content);
   if (result.successCount === 0) {
     warn('Timeout nudge could not be delivered', { userId, errors: result.errors });
@@ -629,7 +629,7 @@ async function sendTimeoutNudge(userId: string, content: string): Promise<void> 
 }
 
 /** Question count from a template's stored content JSON, or 0 when it is unusable. */
-function questionsInContent(content: string): number {
+export function questionsInContent(content: string): number {
   try {
     const parsed = JSON.parse(content) as { questions?: unknown };
     return Array.isArray(parsed.questions) ? parsed.questions.length : 0;
@@ -644,7 +644,7 @@ function questionsInContent(content: string): number {
  * Returns 0 when the template is gone or unparseable, and `nudgeMessage` degrades to
  * the progress-free wording rather than printing "第 1/0 题".
  */
-async function totalQuestionsOf(
+export async function totalQuestionsOf(
   prisma: PrismaClient,
   templateId: string | undefined
 ): Promise<number> {
@@ -661,7 +661,7 @@ async function totalQuestionsOf(
   }
 }
 
-function scheduleTimeoutSweep(
+export function scheduleTimeoutSweep(
   timeoutService: InterviewTimeoutService,
   activeTasks: Set<Promise<unknown>>
 ): ReturnType<typeof cron.schedule> {
@@ -790,7 +790,7 @@ async function fetchStalledInterviews(prisma: PrismaClient) {
 
 type StalledInterview = Awaited<ReturnType<typeof fetchStalledInterviews>>[number];
 
-function isDingTalkConfigured(): boolean {
+export function isDingTalkConfigured(): boolean {
   // Same resolver as the clients, so a deployment configured with
   // DINGTALK_APP_KEY/APP_SECRET (#204) is not classified as unconfigured here
   // and silently skipped for both startup resend and the Stream connection.
@@ -830,7 +830,10 @@ export function shouldResendOnStartup(iv: StalledInterview): boolean {
   return true;
 }
 
-function resendLastAssistantMessage(sender: DingTalkMessageSender, iv: StalledInterview): void {
+export function resendLastAssistantMessage(
+  sender: DingTalkMessageSender,
+  iv: StalledInterview
+): void {
   const lastMsg = iv.messages[0];
   if (!lastMsg || lastMsg.role !== 'assistant') {
     return;
@@ -952,7 +955,7 @@ export async function runPostListenStartup({
   });
 }
 
-function buildListenOptions(): { port: number; host: string } {
+export function buildListenOptions(): { port: number; host: string } {
   return {
     port: Number(process.env['PORT']) || 3001,
     host: process.env['HOST'] || '0.0.0.0',
