@@ -187,3 +187,18 @@ typeof window.reanalyzeInterview === 'undefined'  ← 内联脚本被 CSP 阻止
 1. `tests/csp-header.test.ts` 中的 `'nonce-'` **禁止**断言必须同时被删除
 2. 新增一条 **浏览器级** 断言：`typeof window.reanalyzeInterview !== 'undefined'`（仅靠 `app.inject()` 无法发现这个问题——它不执行 JavaScript）
 3. 全量 `vitest run` 中 E2E 不得被跳过（`browser-available.ts` 的探针必须真的能判断浏览器是否存在）
+
+## 决定修订（2026-12-18）：nonce 重新引入（#243）
+
+三条验收条件已满足：
+1. `tests/csp-header.test.ts` 的 `'nonce-'` 禁止断言已改为正向断言（`'nonce-TESTNONCE'` 在 `script-src` 中），并新增 header/body nonce 相等与空 nonce 不产出 `nonce-undefined` 的测试。
+2. 新增 **浏览器级** e2e `tests/e2e/csp-nonce.e2e.test.ts`（Playwright）：断言语义上每条 `<script>` 的 `nonce` 与响应头同值、非空，且 `typeof window.reanalyzeInterview === 'function'`（CSP 真的执行了带 nonce 的内联脚本）；并断言两次请求的 nonce 不同。本机无 Chromium 时该测试会按 `browser-available` 探针跳过，hosted CI 安装浏览器后必须真实执行（验收条件 3）。
+3. `tests/helpers/browser-available.ts` 已按可执行文件路径判断浏览器存在（2026-12-14 修复），E2E 不再被无条件跳过。
+
+### 传输修复（根因）
+
+`reply.locals.cspNonce` 写入的 hook 现在注册在 `@fastify/view` **之后**（`registerViewPlugins` 先于 `registerSecurityPlugins`），因此它在本请求内看不到 view 的 `reply.locals = {}` 重置；`reply.view` 合并 `locals` 时 `{{ cspNonce }}` 有值。`addSecurityHeadersHook(fastify, nonceFactory)` 接受注入的 nonce 工厂（生产 `crypto.randomBytes(16)`，测试固定值），header 侧的 `buildContentSecurityPolicy(reply.locals.cspNonce ?? '')` 与模板使用同一个值。`tests/helpers/test-server.ts` 复制 CSP 字符串的反模式也已移除，改为调用生产 `addSecurityHeadersHook`。
+
+### 仍保留的边界
+
+`'unsafe-eval'` 仍在（见"迁移路径"）；nonce 只收窄内联 `<script>` 与内联事件处理器，客户端的动态 `innerHTML` 注入不在范围内（需 Trusted Types 或 Alpine CSP 构建）。
