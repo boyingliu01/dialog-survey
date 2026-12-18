@@ -176,7 +176,7 @@ jobs:
       # happens to have makes every run a different experiment. Pinning it here
       # is what makes pinning the tools above it meaningful.
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -505,7 +505,7 @@ jobs:
       # Same pinned interpreter as unit-tests: `semgrep` declares requires-python
       # >= 3.10, so the toolchain has to be installed against a known Python.
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
