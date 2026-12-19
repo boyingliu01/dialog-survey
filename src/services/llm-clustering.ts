@@ -14,6 +14,49 @@ export interface EmergentIssue {
   representativeQuotes: string[];
 }
 
+/** Strip optional markdown fences and parse a JSON array, or null on any failure. */
+function parseJsonArray(content: string): unknown[] | null {
+  try {
+    const cleaned = content
+      .replace(/```json\n?/g, '')
+      .replace(/```\n?/g, '')
+      .trim();
+    const parsed = JSON.parse(cleaned);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Send a prompt to the LLM and return its text content, or null on failure. */
+async function callLlmForJson(
+  llm: LLMService,
+  prompt: string,
+  maxTokens: number
+): Promise<string | null> {
+  try {
+    const response = await llm.chat({
+      messages: [{ role: 'user', content: prompt }],
+      max_tokens: maxTokens,
+      temperature: 0.1,
+    });
+    return response.content;
+  } catch {
+    return null;
+  }
+}
+
+function parseSubThemes(content: string | null): SubTheme[] {
+  const parsed = content ? parseJsonArray(content) : null;
+  if (!parsed || parsed.length < 3 || parsed.length > 8) return [];
+  return parsed as SubTheme[];
+}
+
+function parseEmergentIssues(content: string | null): EmergentIssue[] {
+  const parsed = content ? parseJsonArray(content) : null;
+  return parsed ? (parsed.slice(0, 5) as EmergentIssue[]) : [];
+}
+
 export async function clusterDimensionQuotes(
   quotes: string[],
   dimension: string,
@@ -34,18 +77,8 @@ ${quotes.map((q, i) => `${i + 1}. "${q}"`).join('\n')}
 **Return JSON only**:
 [{"subTopicName":"...","mentionCount":3,"overallSentiment":"positive|negative|neutral","representativeQuotes":["..."]}]`;
 
-  try {
-    const response = await llm.chat({
-      messages: [{ role: 'user', content: prompt }],
-      max_tokens: 2000,
-      temperature: 0.1,
-    });
-
-    const parsed = parseSubThemes(response.content);
-    return parsed;
-  } catch {
-    return [];
-  }
+  const content = await callLlmForJson(llm, prompt, 2000);
+  return parseSubThemes(content);
 }
 
 export async function discoverEmergentIssues(
@@ -67,48 +100,6 @@ ${allEmergents.join('\n')}
 **Return JSON only**:
 [{"name":"...","mentionCount":15,"urgency":"high|medium|low","representativeQuotes":["..."]}]`;
 
-  try {
-    const response = await llm.chat({
-      messages: [{ role: 'user', content: prompt }],
-      max_tokens: 1500,
-      temperature: 0.1,
-    });
-
-    const parsed = parseEmergentIssues(response.content);
-    return parsed;
-  } catch {
-    return [];
-  }
-}
-
-function parseSubThemes(content: string): SubTheme[] {
-  try {
-    const cleaned = content
-      .replace(/```json\n?/g, '')
-      .replace(/```\n?/g, '')
-      .trim();
-    const parsed = JSON.parse(cleaned);
-    if (Array.isArray(parsed) && parsed.length >= 3 && parsed.length <= 8) {
-      return parsed as SubTheme[];
-    }
-    return [];
-  } catch {
-    return [];
-  }
-}
-
-function parseEmergentIssues(content: string): EmergentIssue[] {
-  try {
-    const cleaned = content
-      .replace(/```json\n?/g, '')
-      .replace(/```\n?/g, '')
-      .trim();
-    const parsed = JSON.parse(cleaned);
-    if (Array.isArray(parsed)) {
-      return parsed.slice(0, 5) as EmergentIssue[];
-    }
-    return [];
-  } catch {
-    return [];
-  }
+  const content = await callLlmForJson(llm, prompt, 1500);
+  return parseEmergentIssues(content);
 }
