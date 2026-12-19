@@ -13,13 +13,13 @@ import { promptService } from './prompt.service.js';
  * ones. A keyword-overlap heuristic that guesses got replies rewritten for no
  * reason, which is worse than a plain acknowledgement.
  */
-export const FORCED_NEXT_LEAD_IN = '感谢您刚才的分享。我们接着聊下一个问题：';
+const FORCED_NEXT_LEAD_IN = '感谢您刚才的分享。我们接着聊下一个问题：';
 
 /**
  * The "one question per turn" hard limit. A reply is allowed at most this many
  * question marks — see `stripExtraQuestions`.
  */
-export const MAX_QUESTION_MARKS = 1;
+const MAX_QUESTION_MARKS = 1;
 
 /**
  * Punctuation that closes a clause in front of the question. `,` / `，` are
@@ -135,7 +135,17 @@ export interface SmartResponseResult {
   shouldEndInterview: boolean;
 }
 
-export const FALLBACK_RESPONSE = '感谢您的回答，我们继续下一个话题。';
+const FALLBACK_RESPONSE = '感谢您的回答，我们继续下一个话题。';
+
+/**
+ * The response-shaping constants, grouped as one namespace so the module's
+ * public surface stays focused on its behaviour rather than its tuning values.
+ */
+export const followupConstants = {
+  FORCED_NEXT_LEAD_IN,
+  MAX_QUESTION_MARKS,
+  FALLBACK_RESPONSE,
+} as const;
 
 /**
  * Strip extra questions from LLM response to enforce "one question per turn" rule.

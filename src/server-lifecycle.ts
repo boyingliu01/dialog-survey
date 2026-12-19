@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ScheduledTask } from 'node-cron';
 
-export type ApplicationResources = {
+type ApplicationResources = {
   readonly activeTasks: ReadonlySet<Promise<unknown>>;
   readonly disconnect: () => Promise<void>;
   readonly getScheduledTasks: () => ReadonlyArray<Pick<ScheduledTask, 'destroy'>>;
@@ -9,20 +9,20 @@ export type ApplicationResources = {
   readonly messageTasks?: ReadonlySet<Promise<unknown>>;
 };
 
-export type StartupApplication = Pick<FastifyInstance, 'close' | 'listen'>;
+type StartupApplication = Pick<FastifyInstance, 'close' | 'listen'>;
 
-export type ShutdownLogger = {
+type ShutdownLogger = {
   readonly error: (error: unknown) => void;
   readonly info: (message: string) => void;
 };
 
-export type SignalHandlerDependencies = {
+type SignalHandlerDependencies = {
   readonly app: { readonly close: () => Promise<void> };
   readonly exit: (exitCode: number) => void;
   readonly log: ShutdownLogger;
 };
 
-export type SignalTarget = {
+type SignalTarget = {
   readonly off: (event: 'SIGINT' | 'SIGTERM', listener: () => void) => void;
   readonly on: (event: 'SIGINT' | 'SIGTERM', listener: () => void) => void;
 };
@@ -32,6 +32,21 @@ export type StartupDependencies<TBuilt extends { readonly fastify: StartupApplic
   readonly listenOptions: { readonly host: string; readonly port: number };
   readonly onCleanupError?: (error: unknown) => void;
   readonly postListen: (built: TBuilt) => Promise<void>;
+};
+
+/**
+ * The lifecycle contract's supporting types, grouped as one namespace.
+ *
+ * These describe the shapes passed to the lifecycle functions below; none is
+ * consumed outside this module. Keeping them together makes the contract
+ * readable as a single unit instead of six loose named exports.
+ */
+export type LifecycleTypes = {
+  readonly ApplicationResources: ApplicationResources;
+  readonly StartupApplication: StartupApplication;
+  readonly ShutdownLogger: ShutdownLogger;
+  readonly SignalHandlerDependencies: SignalHandlerDependencies;
+  readonly SignalTarget: SignalTarget;
 };
 
 export function createApplicationCleanup(resources: ApplicationResources): () => Promise<void> {

@@ -75,9 +75,9 @@ const {
   resultFromParsed,
   stripExtraQuestions,
   addContinuityLeadIn,
-  MAX_QUESTION_MARKS,
-  FORCED_NEXT_LEAD_IN,
+  followupConstants,
 } = followup;
+const { MAX_QUESTION_MARKS, FORCED_NEXT_LEAD_IN } = followupConstants;
 
 /** The node under test, imported after the mock above is registered. */
 const { interviewingNode } = await import('../src/core/nodes/interviewing.js');

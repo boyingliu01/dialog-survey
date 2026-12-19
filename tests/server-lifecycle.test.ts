@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyServerOptions } from 'fastify';
 import type { ScheduledTask } from 'node-cron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createFastify } from '../src/server-build-helpers.js';
 
 /**
  * @test ISSUE-218
@@ -33,7 +34,6 @@ type ServerLifecycleApi = {
   readonly buildApp: (options?: {
     readonly fastifyFactory?: (options: FastifyServerOptions) => FastifyInstance;
   }) => Promise<BuiltServerApplication>;
-  readonly createFastify: (options: FastifyServerOptions) => FastifyInstance;
   readonly runPostListenStartup: (built: BuiltServerApplication) => Promise<void>;
   readonly startApplication: (dependencies: {
     readonly build: () => Promise<BuiltServerApplication>;
@@ -219,8 +219,6 @@ function hasServerLifecycleApi(serverModule: object): serverModule is ServerLife
   return (
     'buildApp' in serverModule &&
     typeof serverModule.buildApp === 'function' &&
-    'createFastify' in serverModule &&
-    typeof serverModule.createFastify === 'function' &&
     'runPostListenStartup' in serverModule &&
     typeof serverModule.runPostListenStartup === 'function' &&
     'startApplication' in serverModule &&
@@ -504,7 +502,7 @@ describe('server resource lifecycle', () => {
     await expect(
       serverModule.buildApp({
         fastifyFactory: (options) => {
-          const app = serverModule.createFastify(options);
+          const app = createFastify(options);
           app.addHook('onClose', onClose);
           return app;
         },

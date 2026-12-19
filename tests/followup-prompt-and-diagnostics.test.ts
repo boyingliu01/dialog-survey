@@ -34,9 +34,10 @@ vi.mock('../src/utils/logger.js', () => ({
   debug: vi.fn(),
 }));
 
-const { generateSmartResponse, FALLBACK_RESPONSE } = await import(
+const { generateSmartResponse, followupConstants } = await import(
   '../src/services/followup.service.js'
 );
+const { FALLBACK_RESPONSE } = followupConstants;
 
 function state(overrides: Partial<InterviewState> = {}): InterviewState {
   return {
