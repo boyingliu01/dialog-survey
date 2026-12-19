@@ -69,9 +69,12 @@ const updateTemplateSchema = z.object({
   status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional(),
 });
 
-export async function templateRoutes(fastify: FastifyInstance, opts: TemplateRoutesOptions) {
-  const { templateRepo, templateDimensionService } = opts;
-
+/** POST + GET /api/templates — create and list templates */
+function registerTemplateCollectionRoutes(
+  fastify: FastifyInstance,
+  deps: TemplateRoutesOptions
+): void {
+  const { templateRepo } = deps;
   fastify.post('/api/templates', async (request, _reply) => {
     const input = createTemplateSchema.parse(request.body);
     const template = await templateRepo.create({
@@ -86,7 +89,11 @@ export async function templateRoutes(fastify: FastifyInstance, opts: TemplateRou
     const templates = await templateRepo.findAll();
     return templates.map((t) => formatTemplateResponse(t));
   });
+}
 
+/** GET /api/templates/:id, PUT /api/templates/:id, DELETE /api/templates/:id */
+function registerTemplateItemRoutes(fastify: FastifyInstance, deps: TemplateRoutesOptions): void {
+  const { templateRepo } = deps;
   fastify.get('/api/templates/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
     const template = await templateRepo.findById(id);
@@ -110,6 +117,25 @@ export async function templateRoutes(fastify: FastifyInstance, opts: TemplateRou
     return reply.send(formatTemplateResponse(template));
   });
 
+  fastify.delete('/api/templates/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    const existing = await templateRepo.findById(id);
+    if (!existing) {
+      return reply.status(404).send({ error: 'Template not found' });
+    }
+
+    await templateRepo.delete(id);
+    return { success: true };
+  });
+}
+
+/** PUT /api/templates/:id/dimensions — update a template's dimensions */
+function registerTemplateDimensionRoutes(
+  fastify: FastifyInstance,
+  deps: TemplateRoutesOptions
+): void {
+  const { templateDimensionService } = deps;
   fastify.put('/api/templates/:id/dimensions', async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = request.body as {
@@ -135,19 +161,11 @@ export async function templateRoutes(fastify: FastifyInstance, opts: TemplateRou
       throw e;
     }
   });
+}
 
-  fastify.delete('/api/templates/:id', async (request, reply) => {
-    const { id } = request.params as { id: string };
-
-    const existing = await templateRepo.findById(id);
-    if (!existing) {
-      return reply.status(404).send({ error: 'Template not found' });
-    }
-
-    await templateRepo.delete(id);
-    return { success: true };
-  });
-
+/** POST /api/templates/:id/publish and /archive — status toggles */
+function registerTemplateStatusRoutes(fastify: FastifyInstance, deps: TemplateRoutesOptions): void {
+  const { templateRepo } = deps;
   fastify.post('/api/templates/:id/publish', async (request, reply) => {
     const { id } = request.params as { id: string };
 
@@ -183,7 +201,14 @@ export async function templateRoutes(fastify: FastifyInstance, opts: TemplateRou
       status: template.status,
     };
   });
+}
 
+/** GET + POST /api/templates/:id/version — read and increment versions */
+function registerTemplateVersionRoutes(
+  fastify: FastifyInstance,
+  deps: TemplateRoutesOptions
+): void {
+  const { templateRepo } = deps;
   fastify.get('/api/templates/:id/version', async (request, reply) => {
     const { id } = request.params as { id: string };
 
@@ -212,7 +237,11 @@ export async function templateRoutes(fastify: FastifyInstance, opts: TemplateRou
       version: template.version,
     };
   });
+}
 
+/** GET /api/templates/export and /export/:id — portable template exports */
+function registerTemplateExportRoutes(fastify: FastifyInstance, deps: TemplateRoutesOptions): void {
+  const { templateRepo } = deps;
   fastify.get('/api/templates/export', async (_request, _reply) => {
     const templates = await templateRepo.findAll();
     return templates.map((t) => {
@@ -238,7 +267,11 @@ export async function templateRoutes(fastify: FastifyInstance, opts: TemplateRou
       status: template.status,
     };
   });
+}
 
+/** POST /api/templates/import — create a template from an inline payload */
+function registerTemplateImportRoute(fastify: FastifyInstance, deps: TemplateRoutesOptions): void {
+  const { templateRepo } = deps;
   fastify.post('/api/templates/import', async (request, reply) => {
     const body = request.body as {
       name: string;
@@ -262,4 +295,17 @@ export async function templateRoutes(fastify: FastifyInstance, opts: TemplateRou
       status: template.status,
     };
   });
+}
+
+export async function templateRoutes(fastify: FastifyInstance, opts: TemplateRoutesOptions) {
+  const { templateRepo, templateDimensionService } = opts;
+  const deps: TemplateRoutesOptions = { templateRepo, templateDimensionService };
+
+  registerTemplateCollectionRoutes(fastify, deps);
+  registerTemplateItemRoutes(fastify, deps);
+  registerTemplateDimensionRoutes(fastify, deps);
+  registerTemplateStatusRoutes(fastify, deps);
+  registerTemplateVersionRoutes(fastify, deps);
+  registerTemplateExportRoutes(fastify, deps);
+  registerTemplateImportRoute(fastify, deps);
 }
