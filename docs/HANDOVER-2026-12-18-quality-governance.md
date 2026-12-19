@@ -13,7 +13,7 @@
 - **交付链已闭合**：PR #252 已合并、v1.19.4 已发布、master 文档提交已推送且 CI 全绿。
 - **首次真正 hosted CI 已跑通**：PR #252 run 50079087037 全部成功（Font Asset pass、Unit Tests pass、Coverage pass、Mutation advisory pass 25m6s、E2E/Integration/Security/Smoke pass）。
 - **已关闭 issue**：#234、#235（PR #264）、#236、#243（PR #265）、#245、#247、#250（PR #262）、#251。
-- **仍未完成的持续治理**：Gate 4 从 40 条降到 **30 条 warning**（未归零；#243 的测试导出使 server.ts 多一条 many-exports，与交接基线 30 持平，未净增；尝试用 `__testing` 单导出收敛被 Delphi 三席一致否决——生产模块不应暴露测试后门，已放弃该分支）、#248 required-check enrollment（API 仍 403，需管理员在 GitHub 设置里操作）。依赖治理已收尾：Dependabot PR #253–#259/#261 全部合并（CI 全绿），#239（dirty/conflicting、已被增量合并覆盖）与 #260（vitest-runner 10 大版本 9 项 CI 失败）已关闭并说明原因。
+- **Gate 4 已清零**：PR #267–#276 逐条消除全部 30 条 warning（health error handling、metrics/security exports、service/repository collaborators、duplication helpers、server helper modules、DIP + stream client split、route decomposition、template duplication），无 baseline/threshold 放宽；#249/#240 已关闭、#248 required-check enrollment（API 仍 403，需管理员在 GitHub 设置里操作）。依赖治理已收尾：Dependabot PR #253–#259/#261 全部合并（CI 全绿），#239（dirty/conflicting、已被增量合并覆盖）与 #260（vitest-runner 10 大版本 9 项 CI 失败）已关闭并说明原因。
 
 ---
 
@@ -63,7 +63,7 @@
 | 优先级 | 项 | 说明 |
 |---|---|---|
 | ~~P1~~ | **#250 Gate M 本地超时策略** — ✅ 已关闭（PR #262 / `0df40cb`） | `hooks/pre-push` 的 TypeScript Gate M 调用显式带 `--timeout 3600000`（外层 `RUN_TSX_TIMEOUT=3720s`，120s 余量）；`verify-xp-gate-patches.cjs` 区分 exact/partial/already-patched/unknown 四种 hook 状态，未知措辞时打印精确替换行；`scripts/patch-gate-m-timeout.mjs` 为独立幂等 applier；14 个测试；Delphi 3 轮 100% APPROVED；hosted CI（PR #262）13/13 全绿。PR #263 的 pre-push 实测：6 文件变异在 60min 预算内完成并推送成功 |
-| 进行中 | **#249 Gate 4 剩余 30 条**（PR #263 / `c11338c` 已合并） | `src/api/plans.ts` 的 `interviewPlanRoutes`(174行) 已拆到 plan-schemas/plan-fields/plan-guard/plan-routes/plan-members（当时 30 → 29）；#243 的测试导出又增加 server.ts many-exports 一条，回到 30，与交接基线持平。剩余：admin/reports.ts、admin/templates.ts、api/templates.ts 三个 long-function（都是路由注册器），God-Class/DIP/duplication 若干。api/templates.ts 拆过一版会让 duplication warning 换个文件出现，净减少为 0 且破坏 `templateRoutes` 的公开形态，已回退，不要重做；用 `__testing` 单导出收敛 server.ts 导出数也被 Delphi 否决（生产模块测试后门），不要重做 |
+| ~~已完成~~ | **#249 Gate 4 清零**（PR #267–#276 全部合并；#249/#240 已关闭） | `src/api/plans.ts` 的 `interviewPlanRoutes`(174行) 已拆到 plan-schemas/plan-fields/plan-guard/plan-routes/plan-members（当时 30 → 29）；#243 的测试导出又增加 server.ts many-exports 一条，回到 30，与交接基线持平。剩余：admin/reports.ts、admin/templates.ts、api/templates.ts 三个 long-function（都是路由注册器），God-Class/DIP/duplication 若干。api/templates.ts 拆过一版会让 duplication warning 换个文件出现，净减少为 0 且破坏 `templateRoutes` 的公开形态，已回退，不要重做；用 `__testing` 单导出收敛 server.ts 导出数也被 Delphi 否决（生产模块测试后门），不要重做 |
 | P1 | **#248 required-check enrollment** | master 已有 4 个 required checks，但当前 token 调 branch-protection API 403，需管理员确认 `Font Asset (LFS bytes present)` 是否在列 |
 | P1 | **#249 / #240 Gate 4 剩余 30 条** | 未归零；按文件处理：admin reports/templates 长路由、plans/templates API 长路由、God Class/SRP/DIP、duplication；禁止改 baseline/阈值 |
 | ~~P2~~ | **#243 CSP nonce 重新引入** — ✅ 已关闭（PR #265 / `29ef9c3`） | hook 注册顺序修 `reply.locals` 传输；空 nonce 省略 nonce-source；`detectLostNonce` 记录 `<script nonce>` 不匹配；HTML `no-store`；HTMX 片段交换用 `document.currentScript.nonce` 给 `htmx.config.inlineScriptNonce` 重新盖 nonce（避免 data-* 泄漏）；浏览器 e2e 断言脚本执行与 nonce 不同；tests/server.test.ts 把 server.ts 变异分数 42.6% → 65.29%；ADR-0002 补修订；hosted CI 13/13 全绿（首轮发现 nonce hiding + HTMX 问题后修复） |
