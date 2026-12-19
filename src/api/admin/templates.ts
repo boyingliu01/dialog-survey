@@ -218,14 +218,18 @@ async function deletionRefusal(
   return { status: 500, body: htmlError('数据库删除失败，记录仍然存在') };
 }
 
-export async function registerTemplateCrudRoutes(
-  fastify: FastifyInstance,
-  opts: AdminRoutesDeps
-): Promise<void> {
-  const { templateRepo, interviewRepo, interviewPlanService, templateDimensionService } = opts;
-  const adminMutationGuard = createAdminGuard(fastify);
+type CrudAdminGuard = ReturnType<typeof createAdminGuard>;
 
-  // GET /admin/content/templates/new
+interface TemplateCrudDeps {
+  templateRepo: AdminRoutesDeps['templateRepo'];
+  interviewRepo: AdminRoutesDeps['interviewRepo'];
+  interviewPlanService: AdminRoutesDeps['interviewPlanService'];
+  templateDimensionService: AdminRoutesDeps['templateDimensionService'];
+  guard: CrudAdminGuard;
+}
+
+/** GET /admin/content/templates/new and /import — the HTMX form fragments */
+function registerTemplateFormRoutes(fastify: FastifyInstance): void {
   fastify.get(
     '/admin/content/templates/new',
     { preHandler: adminAuth },
@@ -234,7 +238,6 @@ export async function registerTemplateCrudRoutes(
     }
   );
 
-  // GET /admin/content/templates/import — HTMX fragment for JSON import form
   fastify.get(
     '/admin/content/templates/import',
     { preHandler: adminAuth },
@@ -242,11 +245,14 @@ export async function registerTemplateCrudRoutes(
       return reply.view('admin/content/template-import.njk', {});
     }
   );
+}
 
-  // POST /admin/api/templates/import — create a template from a pasted JSON document
+/** POST /admin/api/templates/import — create a template from a pasted JSON document */
+function registerTemplateImportRoute(fastify: FastifyInstance, deps: TemplateCrudDeps): void {
+  const { templateRepo, templateDimensionService, guard } = deps;
   fastify.post(
     `${API_PATH}/templates/import`,
-    { preHandler: adminMutationGuard },
+    { preHandler: guard },
     async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const body = request.body as Record<string, unknown>;
@@ -265,8 +271,11 @@ export async function registerTemplateCrudRoutes(
       }
     }
   );
+}
 
-  // GET /admin/content/templates/:id/edit
+/** GET /admin/content/templates/:id/edit — the edit form fragment */
+function registerTemplateEditRoute(fastify: FastifyInstance, deps: TemplateCrudDeps): void {
+  const { templateRepo } = deps;
   fastify.get(
     '/admin/content/templates/:id/edit',
     { preHandler: adminAuth },
@@ -290,11 +299,14 @@ export async function registerTemplateCrudRoutes(
       }
     }
   );
+}
 
-  // POST /admin/api/templates/:id/publish — Change template status to PUBLISHED
+/** POST /admin/api/templates/publish — mark a template PUBLISHED */
+function registerTemplatePublishRoute(fastify: FastifyInstance, deps: TemplateCrudDeps): void {
+  const { templateRepo, guard } = deps;
   fastify.post(
     `${API_PATH}/templates/:id/publish`,
-    { preHandler: adminMutationGuard },
+    { preHandler: guard },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string };
       try {
@@ -314,10 +326,14 @@ export async function registerTemplateCrudRoutes(
       }
     }
   );
+}
 
+/** POST /admin/api/templates — create a template from form data */
+function registerTemplateCreateRoute(fastify: FastifyInstance, deps: TemplateCrudDeps): void {
+  const { templateRepo, guard } = deps;
   fastify.post(
     `${API_PATH}/templates`,
-    { preHandler: adminMutationGuard },
+    { preHandler: guard },
     async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const prepared = prepareWrite(request.body as Record<string, unknown>, 'create');
@@ -331,10 +347,14 @@ export async function registerTemplateCrudRoutes(
       }
     }
   );
+}
 
+/** PUT /admin/api/templates/:id — update a template with optimistic locking */
+function registerTemplateUpdateRoute(fastify: FastifyInstance, deps: TemplateCrudDeps): void {
+  const { templateRepo, guard } = deps;
   fastify.put(
     `${API_PATH}/templates/:id`,
-    { preHandler: adminMutationGuard },
+    { preHandler: guard },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string };
       try {
@@ -358,10 +378,14 @@ export async function registerTemplateCrudRoutes(
       }
     }
   );
+}
 
+/** DELETE /admin/api/templates/:id — delete a verified-unused template */
+function registerTemplateDeleteRoute(fastify: FastifyInstance, deps: TemplateCrudDeps): void {
+  const { templateRepo, guard } = deps;
   fastify.delete(
     `${API_PATH}/templates/:id`,
-    { preHandler: adminMutationGuard },
+    { preHandler: guard },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string };
       try {
@@ -390,21 +414,11 @@ export async function registerTemplateCrudRoutes(
       }
     }
   );
+}
 
-  fastify.get(
-    `${API_PATH}/templates/:id/usage`,
-    { preHandler: adminAuth },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      try {
-        return await templateRepo.usage.getUsageStats((request.params as { id: string }).id);
-      } catch (e) {
-        const errMsg = e instanceof Error ? e.message : 'Failed';
-        return reply.status(500).send({ error: errMsg });
-      }
-    }
-  );
-
-  // GET /admin/api/templates — the paginated table body the tree view swaps in
+/** GET /admin/api/templates — the paginated table body the tree view swaps in */
+function registerTemplateListRoute(fastify: FastifyInstance, deps: TemplateCrudDeps): void {
+  const { templateRepo } = deps;
   fastify.get(
     `${API_PATH}/templates`,
     { preHandler: adminAuth },
@@ -423,8 +437,24 @@ export async function registerTemplateCrudRoutes(
       }
     }
   );
+}
 
-  // GET /admin/api/templates/:id/stats - Usage statistics JSON
+/** GET /templates/:id/usage and /stats — usage statistics for one template */
+function registerTemplateUsageRoutes(fastify: FastifyInstance, deps: TemplateCrudDeps): void {
+  const { templateRepo, interviewRepo, interviewPlanService } = deps;
+  fastify.get(
+    `${API_PATH}/templates/:id/usage`,
+    { preHandler: adminAuth },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        return await templateRepo.usage.getUsageStats((request.params as { id: string }).id);
+      } catch (e) {
+        const errMsg = e instanceof Error ? e.message : 'Failed';
+        return reply.status(500).send({ error: errMsg });
+      }
+    }
+  );
+
   fastify.get(
     `${API_PATH}/templates/:id/stats`,
     { preHandler: adminAuth },
@@ -445,6 +475,39 @@ export async function registerTemplateCrudRoutes(
       }
     }
   );
+}
+
+/**
+ * Template CRUD: the JSON/form endpoints under `/admin/api/templates` plus the
+ * two HTMX fragment pages that render the create and edit forms.
+ *
+ * Kept separate from the plan and report routes because these handlers all
+ * write through `templateRepo`; the read-only detail page and the plan pages
+ * that merely *display* a template belong with their own resource.
+ */
+export async function registerTemplateCrudRoutes(
+  fastify: FastifyInstance,
+  opts: AdminRoutesDeps
+): Promise<void> {
+  const { templateRepo, interviewRepo, interviewPlanService, templateDimensionService } = opts;
+  const guard = createAdminGuard(fastify);
+  const deps: TemplateCrudDeps = {
+    templateRepo,
+    interviewRepo,
+    interviewPlanService,
+    templateDimensionService,
+    guard,
+  };
+
+  registerTemplateFormRoutes(fastify);
+  registerTemplateImportRoute(fastify, deps);
+  registerTemplateEditRoute(fastify, deps);
+  registerTemplatePublishRoute(fastify, deps);
+  registerTemplateCreateRoute(fastify, deps);
+  registerTemplateUpdateRoute(fastify, deps);
+  registerTemplateDeleteRoute(fastify, deps);
+  registerTemplateListRoute(fastify, deps);
+  registerTemplateUsageRoutes(fastify, deps);
 }
 
 /** Escape the two template cells that interpolate stored (operator-editable) text. */

@@ -11,37 +11,24 @@ import { findInviteeInfo, fmtDate } from './view-models.js';
 const BASE_PATH = '/admin';
 const API_PATH = '/admin/api';
 
-/**
- * Interview/report viewing: the reports list and detail shell pages, the
- * report-detail fragment, the analysis-view page and the download/export
- * endpoints (`Markdown`, `PDF`, `Excel`) plus re-analysis.
- *
- * Everything here reads an interview through `interviewRepo`'s report readers
- * and renders or streams it; nothing writes template or plan state.
- */
-export async function registerReportRoutes(
-  fastify: FastifyInstance,
-  opts: AdminRoutesDeps
-): Promise<void> {
-  const { interviewRepo, interviewPlanRepo, analysisService, exportService } = opts;
-  const adminMutationGuard = createAdminGuard(fastify);
+type AdminGuard = ReturnType<typeof createAdminGuard>;
+type InviteeFor = (
+  planId: string | null | undefined,
+  userId: string
+) => Promise<{ name?: string; phone?: string }>;
 
-  /**
-   * The invitee's name/phone for an interview, looked up from its plan.
-   *
-   * Shared by the three report surfaces so an interview rendered for viewing and
-   * one rendered for export can never disagree about the invitee.
-   */
-  const inviteeFor = async (
-    planId: string | null | undefined,
-    userId: string
-  ): Promise<{ name?: string; phone?: string }> => {
-    if (!planId) return {};
-    const plan = await interviewPlanRepo.findInviteeData(planId);
-    return findInviteeInfo(plan?.inviteeData, userId);
-  };
+interface ReportRouteDeps {
+  interviewRepo: AdminRoutesDeps['interviewRepo'];
+  interviewPlanRepo: AdminRoutesDeps['interviewPlanRepo'];
+  analysisService: AdminRoutesDeps['analysisService'];
+  exportService?: AdminRoutesDeps['exportService'];
+  guard: AdminGuard;
+  inviteeFor: InviteeFor;
+}
 
-  // GET /admin/content/reports/:interviewId — HTMX report-detail fragment
+/** GET /admin/content/reports/:interviewId — HTMX report-detail fragment */
+function registerReportDetailFragment(fastify: FastifyInstance, deps: ReportRouteDeps): void {
+  const { interviewRepo, analysisService, inviteeFor } = deps;
   fastify.get(
     '/admin/content/reports/:interviewId',
     { preHandler: adminAuth },
@@ -63,8 +50,11 @@ export async function registerReportRoutes(
       });
     }
   );
+}
 
-  // GET /admin/api/reports/:interviewId/download - download report as Markdown file
+/** GET /admin/api/reports/:interviewId/download — Markdown download */
+function registerReportMarkdownDownload(fastify: FastifyInstance, deps: ReportRouteDeps): void {
+  const { interviewRepo, analysisService, inviteeFor } = deps;
   fastify.get(
     `${API_PATH}/reports/:interviewId/download`,
     { preHandler: adminAuth },
@@ -91,8 +81,11 @@ export async function registerReportRoutes(
         .send(markdown);
     }
   );
+}
 
-  // GET /admin/api/reports/:interviewId/export/pdf — download report as PDF
+/** GET /admin/api/reports/:interviewId/export/pdf — PDF download */
+function registerReportPdfExport(fastify: FastifyInstance, deps: ReportRouteDeps): void {
+  const { exportService } = deps;
   fastify.get(
     `${API_PATH}/reports/:interviewId/export/pdf`,
     { preHandler: adminAuth },
@@ -116,8 +109,11 @@ export async function registerReportRoutes(
       }
     }
   );
+}
 
-  // GET /admin/api/reports/:interviewId/export/excel — download report as Excel
+/** GET /admin/api/reports/:interviewId/export/excel — Excel download */
+function registerReportExcelExport(fastify: FastifyInstance, deps: ReportRouteDeps): void {
+  const { exportService } = deps;
   fastify.get(
     `${API_PATH}/reports/:interviewId/export/excel`,
     { preHandler: adminAuth },
@@ -144,11 +140,14 @@ export async function registerReportRoutes(
       }
     }
   );
+}
 
-  // POST /admin/api/reports/:interviewId/reanalyze - regenerate analysis report
+/** POST /admin/api/reports/:interviewId/reanalyze — regenerate analysis */
+function registerReportReanalysis(fastify: FastifyInstance, deps: ReportRouteDeps): void {
+  const { analysisService, guard } = deps;
   fastify.post(
     `${API_PATH}/reports/:interviewId/reanalyze`,
-    { preHandler: adminMutationGuard },
+    { preHandler: guard },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { interviewId } = request.params as { interviewId: string };
       try {
@@ -169,8 +168,11 @@ export async function registerReportRoutes(
       }
     }
   );
+}
 
-  // GET /admin/reports — the reports list shell page
+/** GET /admin/reports — the reports list shell page */
+function registerReportsList(fastify: FastifyInstance, deps: ReportRouteDeps): void {
+  const { analysisService } = deps;
   fastify.get(
     `${BASE_PATH}/reports`,
     { preHandler: adminAuth },
@@ -193,8 +195,11 @@ export async function registerReportRoutes(
       }
     }
   );
+}
 
-  // GET /admin/reports/:interviewId — the reports detail shell page
+/** GET /admin/reports/:interviewId — the reports detail shell page */
+function registerReportDetail(fastify: FastifyInstance, deps: ReportRouteDeps): void {
+  const { interviewRepo, analysisService, inviteeFor } = deps;
   fastify.get(
     `${BASE_PATH}/reports/:interviewId`,
     { preHandler: adminAuth },
@@ -222,4 +227,49 @@ export async function registerReportRoutes(
       }
     }
   );
+}
+
+/**
+ * Interview/report viewing: the reports list and detail shell pages, the
+ * report-detail fragment, the analysis-view page and the download/export
+ * endpoints (`Markdown`, `PDF`, `Excel`) plus re-analysis.
+ *
+ * Everything here reads an interview through `interviewRepo`'s report readers
+ * and renders or streams it; nothing writes template or plan state.
+ */
+export async function registerReportRoutes(
+  fastify: FastifyInstance,
+  opts: AdminRoutesDeps
+): Promise<void> {
+  const { interviewRepo, interviewPlanRepo, analysisService, exportService } = opts;
+  const guard = createAdminGuard(fastify);
+
+  /**
+   * The invitee's name/phone for an interview, looked up from its plan.
+   *
+   * Shared by the three report surfaces so an interview rendered for viewing and
+   * one rendered for export can never disagree about the invitee.
+   */
+  const inviteeFor: InviteeFor = async (planId, userId) => {
+    if (!planId) return {};
+    const plan = await interviewPlanRepo.findInviteeData(planId);
+    return findInviteeInfo(plan?.inviteeData, userId);
+  };
+
+  const deps: ReportRouteDeps = {
+    interviewRepo,
+    interviewPlanRepo,
+    analysisService,
+    exportService,
+    guard,
+    inviteeFor,
+  };
+
+  registerReportDetailFragment(fastify, deps);
+  registerReportMarkdownDownload(fastify, deps);
+  registerReportPdfExport(fastify, deps);
+  registerReportExcelExport(fastify, deps);
+  registerReportReanalysis(fastify, deps);
+  registerReportsList(fastify, deps);
+  registerReportDetail(fastify, deps);
 }
