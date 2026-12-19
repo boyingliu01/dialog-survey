@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
-import { addSecurityHeadersHook, buildContentSecurityPolicy } from '../src/server.js';
+import { addSecurityHeadersHook, buildContentSecurityPolicy } from '../src/server-build-helpers.js';
 
 /**
  * @test REQ-CSP-HEADER-CONTRACT

@@ -6,7 +6,7 @@ import fastifyMultipart from '@fastify/multipart';
 import fastifyView from '@fastify/view';
 import Fastify, { type FastifyInstance } from 'fastify';
 import nunjucks from 'nunjucks';
-import { addSecurityHeadersHook } from '../../src/server.js';
+import { addSecurityHeadersHook } from '../../src/server-build-helpers.js';
 import type { PrismaClient } from '../../src/utils/prisma-client.js';
 
 import { adminTemplatesRoutes } from '../../src/api/admin-templates.js';

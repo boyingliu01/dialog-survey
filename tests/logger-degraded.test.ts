@@ -34,18 +34,18 @@ async function buildAppFresh(): Promise<
 
 describe('isPackageResolvable (issue #210)', () => {
   it('returns true for an installed dependency', async () => {
-    const { isPackageResolvable } = await import('../src/server.js');
+    const { isPackageResolvable } = await import('../src/server-build-helpers.js');
     expect(isPackageResolvable('pino')).toBe(true);
   });
 
   it('returns false for a package that is not installed', async () => {
-    const { isPackageResolvable } = await import('../src/server.js');
+    const { isPackageResolvable } = await import('../src/server-build-helpers.js');
     expect(isPackageResolvable('a-package-that-does-not-exist-210')).toBe(false);
   });
 
   it('returns false rather than throwing for a malformed specifier', async () => {
     // A guard that throws here would reintroduce the boot failure it prevents.
-    const { isPackageResolvable } = await import('../src/server.js');
+    const { isPackageResolvable } = await import('../src/server-build-helpers.js');
     expect(() => isPackageResolvable('')).not.toThrow();
     expect(isPackageResolvable('')).toBe(false);
   });

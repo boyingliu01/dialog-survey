@@ -2,22 +2,26 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   addSecurityHeadersHook,
   assertSessionEnv,
-  buildListenOptions,
   checkAdminPasswordHash,
-  checkDatabaseConnection,
   createFastify,
   createLoggerConfig,
   createNunjucksEngine,
-  isDingTalkConfigured,
   isPackageResolvable,
-  questionsInContent,
-  registerAdminAndRateLimit,
   registerBodyParsers,
   registerObservability,
-  resendLastAssistantMessage,
+} from '../src/server-build-helpers.js';
+import {
+  questionsInContent,
   scheduleAuditCleanup,
   scheduleTimeoutSweep,
   sendTimeoutNudge,
+} from '../src/server-task-helpers.js';
+import {
+  buildListenOptions,
+  checkDatabaseConnection,
+  isDingTalkConfigured,
+  registerAdminAndRateLimit,
+  resendLastAssistantMessage,
 } from '../src/server.js';
 
 /**

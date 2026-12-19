@@ -228,7 +228,7 @@ describe('Smart Response System', () => {
     it('should return fallback when parse fails', async () => {
       const module = await import('../src/services/followup.service.js');
 
-      const fallback = module.FALLBACK_RESPONSE;
+      const fallback = module.followupConstants.FALLBACK_RESPONSE;
       expect(fallback).toBeDefined();
       expect(fallback.length).toBeGreaterThan(0);
     });
