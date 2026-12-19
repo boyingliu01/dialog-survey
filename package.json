@@ -30,7 +30,7 @@
     "build": "tsc -p tsconfig.build.json",
     "prisma:generate": "prisma generate",
     "test": "vitest",
-    "test:coverage": "vitest run --coverage",
+    "test:coverage": "vitest run --coverage --exclude 'tests/e2e/**'",
     "test:mutation": "stryker run",
     "test:mutation:incremental": "node scripts/mutation-test.mjs",
     "lint": "biome lint src",
