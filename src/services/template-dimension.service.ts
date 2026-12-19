@@ -1,15 +1,17 @@
 import { dimensionsArraySchema } from '../schemas/dimensions.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
 
+type TemplateDimensionInput = {
+  id: string;
+  label: string;
+  description?: string;
+  keywords?: string[];
+};
+
 export async function updateTemplateDimensions(
   prisma: PrismaClient,
   templateId: string,
-  dimensions: {
-    id: string;
-    label: string;
-    description?: string;
-    keywords?: string[];
-  }[]
+  dimensions: TemplateDimensionInput[]
 ) {
   dimensionsArraySchema.parse(dimensions);
 
@@ -26,15 +28,7 @@ export async function updateTemplateDimensions(
 export class TemplateDimensionService {
   constructor(private prisma: PrismaClient) {}
 
-  updateTemplateDimensions(
-    templateId: string,
-    dimensions: {
-      id: string;
-      label: string;
-      description?: string;
-      keywords?: string[];
-    }[]
-  ) {
+  updateTemplateDimensions(templateId: string, dimensions: TemplateDimensionInput[]) {
     return updateTemplateDimensions(this.prisma, templateId, dimensions);
   }
 }

@@ -65,6 +65,70 @@ describe('LLM Topic Clustering', () => {
     expect(result).toEqual([]);
   });
 
+  /** @test REQ-BATCH-003 @intent verify markdown-fenced JSON response is parsed @covers AC-BATCH-003-01 */
+  it('parses markdown-fenced JSON response', async () => {
+    const subThemes = [
+      {
+        subTopicName: 'A',
+        mentionCount: 3,
+        overallSentiment: 'negative',
+        representativeQuotes: ['a'],
+      },
+      {
+        subTopicName: 'B',
+        mentionCount: 2,
+        overallSentiment: 'neutral',
+        representativeQuotes: ['b'],
+      },
+      {
+        subTopicName: 'C',
+        mentionCount: 1,
+        overallSentiment: 'positive',
+        representativeQuotes: ['c'],
+      },
+    ];
+    const mockLLM = {
+      chat: vi.fn().mockResolvedValue({
+        content: `\`\`\`json\n${JSON.stringify(subThemes)}\n\`\`\``,
+      }),
+    };
+    const result = await clusterDimensionQuotes(
+      ['a', 'b', 'c'],
+      '稳定性',
+      mockLLM as unknown as LLMService
+    );
+    expect(result).toHaveLength(3);
+    expect(result[0].subTopicName).toBe('A');
+  });
+
+  /** @test REQ-BATCH-003 @intent verify out-of-range sub-theme count is rejected @covers AC-BATCH-003-01 */
+  it('returns empty when response has fewer than 3 sub-themes', async () => {
+    const mockLLM = {
+      chat: vi.fn().mockResolvedValue({
+        content: JSON.stringify([
+          {
+            subTopicName: 'A',
+            mentionCount: 1,
+            overallSentiment: 'neutral',
+            representativeQuotes: ['a'],
+          },
+          {
+            subTopicName: 'B',
+            mentionCount: 1,
+            overallSentiment: 'neutral',
+            representativeQuotes: ['b'],
+          },
+        ]),
+      }),
+    };
+    const result = await clusterDimensionQuotes(
+      ['a', 'b'],
+      '稳定性',
+      mockLLM as unknown as LLMService
+    );
+    expect(result).toEqual([]);
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -116,6 +180,21 @@ describe('LLM Emergent Discovery', () => {
     const result = await discoverEmergentIssues([], mockLLM as unknown as LLMService);
     expect(result).toEqual([]);
     expect(mockLLM.chat).not.toHaveBeenCalled();
+  });
+
+  /** @test REQ-BATCH-004 @intent verify emergent issues are capped at 5 @covers AC-BATCH-004-01 */
+  it('caps emergent issues at 5', async () => {
+    const issues = Array.from({ length: 7 }, (_, i) => ({
+      name: `issue-${i}`,
+      mentionCount: i,
+      urgency: 'medium',
+      representativeQuotes: [`q-${i}`],
+    }));
+    const mockLLM = {
+      chat: vi.fn().mockResolvedValue({ content: JSON.stringify(issues) }),
+    };
+    const result = await discoverEmergentIssues(['a', 'b'], mockLLM as unknown as LLMService);
+    expect(result).toHaveLength(5);
   });
 
   afterEach(() => {
