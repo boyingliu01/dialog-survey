@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { TemplateRepository } from '../repositories/template.repository.js';
 import type { TemplateDimensionService } from '../services/template-dimension.service.js';
@@ -56,6 +56,30 @@ function formatTemplateResponse(template: {
   };
 }
 
+/** Shared "find by id or send 404" seam; handlers return early when null. */
+async function requireTemplate(
+  repo: TemplateRepository,
+  id: string,
+  reply: FastifyReply
+): Promise<Parameters<typeof formatTemplateResponse>[0] | null> {
+  const template = await repo.findById(id);
+  if (!template) {
+    reply.status(404).send({ error: 'Template not found' });
+    return null;
+  }
+  return template;
+}
+
+/** Shared response shape for status/import responses. */
+function statusResponse(template: { id: string; name: string; status: TemplateStatus }) {
+  return { id: template.id, name: template.name, status: template.status };
+}
+
+/** Shared response shape for version GET/POST. */
+function versionResponse(template: { id: string; version: number }) {
+  return { id: template.id, version: template.version };
+}
+
 const createTemplateSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
@@ -96,10 +120,8 @@ function registerTemplateItemRoutes(fastify: FastifyInstance, deps: TemplateRout
   const { templateRepo } = deps;
   fastify.get('/api/templates/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const template = await templateRepo.findById(id);
-    if (!template) {
-      return reply.status(404).send({ error: 'Template not found' });
-    }
+    const template = await requireTemplate(templateRepo, id, reply);
+    if (!template) return;
     return reply.send(formatTemplateResponse(template));
   });
 
@@ -107,23 +129,18 @@ function registerTemplateItemRoutes(fastify: FastifyInstance, deps: TemplateRout
     const { id } = request.params as { id: string };
     const input = updateTemplateSchema.parse(request.body);
 
-    const existing = await templateRepo.findById(id);
-    if (!existing) {
-      return reply.status(404).send({ error: 'Template not found' });
-    }
+    const template = await requireTemplate(templateRepo, id, reply);
+    if (!template) return;
 
-    const template = await templateRepo.update(id, templateUpdateData(input));
+    const updated = await templateRepo.update(id, templateUpdateData(input));
 
-    return reply.send(formatTemplateResponse(template));
+    return reply.send(formatTemplateResponse(updated));
   });
 
   fastify.delete('/api/templates/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-
-    const existing = await templateRepo.findById(id);
-    if (!existing) {
-      return reply.status(404).send({ error: 'Template not found' });
-    }
+    const template = await requireTemplate(templateRepo, id, reply);
+    if (!template) return;
 
     await templateRepo.delete(id);
     return { success: true };
@@ -166,40 +183,33 @@ function registerTemplateDimensionRoutes(
 /** POST /api/templates/:id/publish and /archive — status toggles */
 function registerTemplateStatusRoutes(fastify: FastifyInstance, deps: TemplateRoutesOptions): void {
   const { templateRepo } = deps;
-  fastify.post('/api/templates/:id/publish', async (request, reply) => {
+  registerStatusToggle(
+    fastify,
+    '/api/templates/:id/publish',
+    TemplateStatus.PUBLISHED,
+    templateRepo
+  );
+  registerStatusToggle(
+    fastify,
+    '/api/templates/:id/archive',
+    TemplateStatus.ARCHIVED,
+    templateRepo
+  );
+}
+
+/** Register one status-toggle route (publish/archive share the same shape). */
+function registerStatusToggle(
+  fastify: FastifyInstance,
+  path: string,
+  status: TemplateStatus,
+  repo: TemplateRepository
+): void {
+  fastify.post(path, async (request, reply) => {
     const { id } = request.params as { id: string };
-
-    const existing = await templateRepo.findById(id);
-    if (!existing) {
-      return reply.status(404).send({ error: 'Template not found' });
-    }
-
-    const template = await templateRepo.update(id, {
-      status: TemplateStatus.PUBLISHED,
-    });
-    return {
-      id: template.id,
-      name: template.name,
-      status: template.status,
-    };
-  });
-
-  fastify.post('/api/templates/:id/archive', async (request, reply) => {
-    const { id } = request.params as { id: string };
-
-    const existing = await templateRepo.findById(id);
-    if (!existing) {
-      return reply.status(404).send({ error: 'Template not found' });
-    }
-
-    const template = await templateRepo.update(id, {
-      status: TemplateStatus.ARCHIVED,
-    });
-    return {
-      id: template.id,
-      name: template.name,
-      status: template.status,
-    };
+    const template = await requireTemplate(repo, id, reply);
+    if (!template) return;
+    const updated = await repo.update(id, { status });
+    return statusResponse(updated);
   });
 }
 
@@ -211,31 +221,19 @@ function registerTemplateVersionRoutes(
   const { templateRepo } = deps;
   fastify.get('/api/templates/:id/version', async (request, reply) => {
     const { id } = request.params as { id: string };
+    const template = await requireTemplate(templateRepo, id, reply);
+    if (!template) return;
 
-    const template = await templateRepo.findById(id);
-    if (!template) {
-      return reply.status(404).send({ error: 'Template not found' });
-    }
-
-    return {
-      id: template.id,
-      version: template.version,
-    };
+    return versionResponse(template);
   });
 
   fastify.post('/api/templates/:id/version', async (request, reply) => {
     const { id } = request.params as { id: string };
+    const template = await requireTemplate(templateRepo, id, reply);
+    if (!template) return;
 
-    const existing = await templateRepo.findById(id);
-    if (!existing) {
-      return reply.status(404).send({ error: 'Template not found' });
-    }
-
-    const template = await templateRepo.incrementVersion(id);
-    return {
-      id: template.id,
-      version: template.version,
-    };
+    const updated = await templateRepo.incrementVersion(id);
+    return versionResponse(updated);
   });
 }
 
@@ -253,11 +251,8 @@ function registerTemplateExportRoutes(fastify: FastifyInstance, deps: TemplateRo
 
   fastify.get('/api/templates/export/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-
-    const template = await templateRepo.findById(id);
-    if (!template) {
-      return reply.status(404).send({ error: 'Template not found' });
-    }
+    const template = await requireTemplate(templateRepo, id, reply);
+    if (!template) return;
 
     return {
       name: template.name,
@@ -289,11 +284,7 @@ function registerTemplateImportRoute(fastify: FastifyInstance, deps: TemplateRou
       content: body.content,
     });
 
-    return {
-      id: template.id,
-      name: template.name,
-      status: template.status,
-    };
+    return statusResponse(template);
   });
 }
 

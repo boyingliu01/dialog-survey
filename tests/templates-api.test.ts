@@ -739,3 +739,43 @@ describe('Template API Endpoints', () => {
     });
   });
 });
+
+describe('template 404 contract after helper extraction', () => {
+  it('returns the same 404 error shape for every id based route', async () => {
+    const fastify = Fastify({ logger: false });
+    const repo = {
+      findById: vi.fn().mockResolvedValue(null),
+      findAll: vi.fn().mockResolvedValue([]),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      incrementVersion: vi.fn(),
+    };
+    await templateRoutes(fastify, {
+      templateRepo: repo as unknown as TemplateRepository,
+      templateDimensionService: {} as TemplateDimensionService,
+    });
+    const routes = [
+      { method: 'GET', url: '/api/templates/missing' },
+      { method: 'PUT', url: '/api/templates/missing', payload: { name: 'x' } },
+      { method: 'DELETE', url: '/api/templates/missing' },
+      { method: 'POST', url: '/api/templates/missing/publish' },
+      { method: 'POST', url: '/api/templates/missing/archive' },
+      { method: 'GET', url: '/api/templates/missing/version' },
+      { method: 'POST', url: '/api/templates/missing/version' },
+      { method: 'GET', url: '/api/templates/export/missing' },
+    ] as const;
+    for (const route of routes) {
+      const options = { method: route.method, url: route.url } as {
+        method: 'GET' | 'PUT' | 'DELETE' | 'POST';
+        url: string;
+        payload?: { name: string };
+      };
+      if ('payload' in route) options.payload = route.payload;
+      const res = await fastify.inject(options);
+      expect(res.statusCode, route.url).toBe(404);
+      expect(res.json(), route.url).toEqual({ error: 'Template not found' });
+    }
+    await fastify.close();
+  });
+});
