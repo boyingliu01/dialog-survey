@@ -20,9 +20,17 @@ export function dingTalkCredentialsFromEnv(env: NodeJS.ProcessEnv = process.env)
   };
 }
 
-interface DingTalkClientOptions {
+export interface DingTalkClientOptions {
   appKey: string;
   appSecret: string;
+}
+
+/** Factory seam for `DingTalkClient.fromEnv`, kept outside the class body. */
+export type DingTalkClientFactory = (options: DingTalkClientOptions) => DingTalkClient;
+
+/** Construct a DingTalk client from resolved credentials (module-level factory). */
+export function createDingTalkClient(options: DingTalkClientOptions): DingTalkClient {
+  return new DingTalkClient(options);
 }
 
 interface RequestOptions {
@@ -212,11 +220,11 @@ export class DingTalkClient {
     };
   }
 
-  static fromEnv() {
+  static fromEnv(factory: DingTalkClientFactory = createDingTalkClient): DingTalkClient {
     // `agentId` is deliberately not carried here: this client never reads it
     // (only `message-sender.ts` needs it, and it reads the env var directly).
     // Keeping a field that is passed in and dropped invited callers to assume
     // it took effect.
-    return new DingTalkClient(dingTalkCredentialsFromEnv());
+    return factory(dingTalkCredentialsFromEnv());
   }
 }

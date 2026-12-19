@@ -154,12 +154,14 @@ vi.mock('../src/integrations/dingtalk/stream-client.js', () => ({
       await lifecycle.streamDisconnect();
     }
 
-    on(event: string, handler: StreamHandler): void {
-      if (lifecycle.streamOnError) throw lifecycle.streamOnError;
-      lifecycle.streamHandlers.set(event, (message) => {
-        if (!lifecycle.streamClosing) handler(message);
-      });
-    }
+    events = {
+      on(event: string, handler: StreamHandler): void {
+        if (lifecycle.streamOnError) throw lifecycle.streamOnError;
+        lifecycle.streamHandlers.set(event, (message) => {
+          if (!lifecycle.streamClosing) handler(message);
+        });
+      },
+    };
   },
 }));
 

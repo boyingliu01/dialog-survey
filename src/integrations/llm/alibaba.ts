@@ -1,5 +1,13 @@
 import type { LLMOptions, LLMRequest, LLMResponse, LLMService } from './base.js';
 
+/** Factory seam for `AlibabaLLM.fromEnv`, kept outside the class body. */
+export type AlibabaLLMFactory = (options: LLMOptions) => AlibabaLLM;
+
+/** Construct an Alibaba LLM from resolved options (module-level factory). */
+export function createAlibabaLLM(options: LLMOptions): AlibabaLLM {
+  return new AlibabaLLM(options);
+}
+
 const CHAT_API_URL =
   'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation';
 const EMBEDDINGS_URL =
@@ -83,8 +91,8 @@ export class AlibabaLLM implements LLMService {
   }
 
   // archlint-disable-next-line
-  static fromEnv(): AlibabaLLM {
-    return new AlibabaLLM({
+  static fromEnv(factory: AlibabaLLMFactory = createAlibabaLLM): AlibabaLLM {
+    return factory({
       apiKey: process.env['DASHSCOPE_API_KEY'] || '',
       model: process.env['DASHSCOPE_MODEL'] || 'qwen-turbo',
     });

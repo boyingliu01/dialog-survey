@@ -57,7 +57,7 @@ async function capturedBody(client: InstanceType<typeof DingTalkStreamClient>): 
     json: async () => ({ endpoint: 'wss://x', ticket: 't' }),
   });
   global.fetch = fetchMock;
-  await client.getConnectionToken();
+  await client.connect();
   const call = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
   return call[1].body;
 }

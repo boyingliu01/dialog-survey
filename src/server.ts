@@ -471,11 +471,11 @@ function wireDingTalkStream(lifecycle: BuildAppResult['lifecycle'], prisma: Pris
   const client = DingTalkStreamClient.fromEnv();
   lifecycle.ownStream(client);
 
-  client.on('connected', () => {
+  client.events.on('connected', () => {
     info('DingTalk Stream connected');
   });
 
-  client.on('message', (message: unknown) => {
+  client.events.on('message', (message: unknown) => {
     info('Received DingTalk message', {
       topic: (message as StreamMessage)?.headers?.topic,
       messageId: (message as StreamMessage)?.headers?.messageId,
@@ -491,12 +491,12 @@ function wireDingTalkStream(lifecycle: BuildAppResult['lifecycle'], prisma: Pris
     lifecycle.activeMessageHandlers.add(messageRun);
   });
 
-  client.on('error', (err: unknown) => {
+  client.events.on('error', (err: unknown) => {
     const errMsg = err instanceof Error ? err.message : String(err);
     error('DingTalk Stream error', { error: errMsg });
   });
 
-  client.on('disconnected', () => {
+  client.events.on('disconnected', () => {
     info('DingTalk Stream disconnected');
   });
 

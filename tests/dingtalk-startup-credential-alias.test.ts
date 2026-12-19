@@ -88,9 +88,11 @@ vi.mock('../src/integrations/dingtalk/stream-client.js', () => ({
       return lifecycle.streamDisconnect();
     }
 
-    on(event: string, handler: (message: unknown) => void): void {
-      lifecycle.streamHandlers.set(event, handler);
-    }
+    events = {
+      on(event: string, handler: (message: unknown) => void): void {
+        lifecycle.streamHandlers.set(event, handler);
+      },
+    };
   },
 }));
 

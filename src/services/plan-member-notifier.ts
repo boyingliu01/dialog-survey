@@ -43,7 +43,7 @@ class PlanMemberNotifier {
     let reminded = 0;
     let failed = 0;
     for (const target of targets) {
-      const result = await client.sendSingleChatMarkdown(
+      const result = await client.sender.sendSingleChatMarkdown(
         target.userId,
         '访谈提醒',
         `**访谈提醒**\n\n您参与的访谈 **"${planName}"** 尚未完成，请在本聊天中回复任意消息继续完成访谈。`,

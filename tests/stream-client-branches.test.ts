@@ -26,6 +26,7 @@ vi.mock('ws', () => {
 });
 
 import { DingTalkStreamClient } from '../src/integrations/dingtalk/stream-client.js';
+import { sendAck } from '../src/integrations/dingtalk/stream-protocol.js';
 
 interface WsMock {
   readyState: number;
@@ -70,10 +71,7 @@ describe('DingTalkStreamClient Branch Coverage', () => {
   it('should emit error when handleMessage cannot parse incoming message', async () => {
     const client = new DingTalkStreamClient(mockConfig);
     const errorHandler = vi.fn();
-    client.on('error', errorHandler);
-    const spyParse = vi.spyOn(client, 'parseMessage').mockImplementation(() => {
-      throw new Error('Invalid JSON');
-    });
+    client.events.on('error', errorHandler);
 
     await client.connect();
 
@@ -83,7 +81,6 @@ describe('DingTalkStreamClient Branch Coverage', () => {
     if (msgCb) msgCb('invalid json text');
 
     expect(errorHandler).toHaveBeenCalledWith(expect.any(Error));
-    spyParse.mockRestore();
   });
 
   it('should not send ACK when WebSocket readyState is not OPEN', async () => {
@@ -120,11 +117,11 @@ describe('DingTalkStreamClient Branch Coverage', () => {
     const faultyHandler = () => {
       throw new Error('Handler failed');
     };
-    client.on('test-event', faultyHandler);
+    client.events.on('test-event', faultyHandler);
     const goodHandler = vi.fn();
-    client.on('test-event', goodHandler);
+    client.events.on('test-event', goodHandler);
 
-    (client as unknown as { emit: (event: string, data: unknown) => void }).emit('test-event', {
+    client.events.emit('test-event', {
       data: 'test',
     });
 
@@ -134,7 +131,7 @@ describe('DingTalkStreamClient Branch Coverage', () => {
   it('should handle WebSocket error events and emit them through the client', async () => {
     const client = new DingTalkStreamClient(mockConfig);
     const errorListener = vi.fn();
-    client.on('error', errorListener);
+    client.events.on('error', errorListener);
 
     await client.connect();
 
@@ -151,7 +148,7 @@ describe('DingTalkStreamClient Branch Coverage', () => {
     const client = new DingTalkStreamClient(mockConfig);
     (client as unknown as { ws: null }).ws = null;
     expect(() => {
-      (client as unknown as { sendAck: (id: string) => void }).sendAck('test-message-id');
+      sendAck(null, 'test-message-id');
     }).not.toThrow();
     expect((client as unknown as { ws: null }).ws).toBeNull();
   });
@@ -177,7 +174,7 @@ describe('DingTalkStreamClient — Single Chat', () => {
     ) as unknown as typeof fetch;
 
     const client = new DingTalkStreamClient(mockConfig);
-    const result = await client.sendSingleChatText('user-123', 'Hello', 'test-token');
+    const result = await client.sender.sendSingleChatText('user-123', 'Hello', 'test-token');
 
     expect(result.success).toBe(true);
     expect(result.processQueryKey).toBe('msg-001');
@@ -202,7 +199,7 @@ describe('DingTalkStreamClient — Single Chat', () => {
     ) as unknown as typeof fetch;
 
     const client = new DingTalkStreamClient(mockConfig);
-    const result = await client.sendSingleChatMarkdown(
+    const result = await client.sender.sendSingleChatMarkdown(
       'user-123',
       '访谈提醒',
       '您有未完成的访谈',
@@ -225,7 +222,7 @@ describe('DingTalkStreamClient — Single Chat', () => {
       clientSecret: 'test-client-secret',
     });
 
-    const result = await client.sendSingleChatText('user-123', 'Hello', 'test-token');
+    const result = await client.sender.sendSingleChatText('user-123', 'Hello', 'test-token');
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('robotCode');
@@ -237,7 +234,7 @@ describe('DingTalkStreamClient — Single Chat', () => {
     ) as unknown as typeof fetch;
 
     const client = new DingTalkStreamClient(mockConfig);
-    const result = await client.sendSingleChatText('user-123', 'Hello', 'test-token');
+    const result = await client.sender.sendSingleChatText('user-123', 'Hello', 'test-token');
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('network down');
@@ -252,7 +249,7 @@ describe('DingTalkStreamClient — Single Chat', () => {
     ) as unknown as typeof fetch;
 
     const client = new DingTalkStreamClient(mockConfig);
-    const result = await client.sendSingleChatText('user-123', 'Hello', 'test-token');
+    const result = await client.sender.sendSingleChatText('user-123', 'Hello', 'test-token');
 
     expect(result.success).toBe(false);
     expect(result.error).toBe('invalidParameter.userIds.empty');
@@ -274,7 +271,7 @@ describe('DingTalkStreamClient — Single Chat', () => {
     ) as unknown as typeof fetch;
 
     const client = new DingTalkStreamClient(mockConfig);
-    const result = await client.sendSingleChatText('user-123', 'Hello', 'test-token');
+    const result = await client.sender.sendSingleChatText('user-123', 'Hello', 'test-token');
 
     expect(result.success).toBe(false);
     expect(result.error).toBe('robotCode is invalid');
@@ -294,7 +291,7 @@ describe('DingTalkStreamClient — Single Chat', () => {
     ) as unknown as typeof fetch;
 
     const client = new DingTalkStreamClient(mockConfig);
-    const result = await client.sendSingleChatText('user-123', 'Hello', 'test-token');
+    const result = await client.sender.sendSingleChatText('user-123', 'Hello', 'test-token');
 
     expect(result.success).toBe(true);
     expect(result.processQueryKey).toBe('key-1');
@@ -306,7 +303,7 @@ describe('DingTalkStreamClient — Single Chat', () => {
     ) as unknown as typeof fetch;
 
     const client = new DingTalkStreamClient(mockConfig);
-    const result = await client.sendSingleChatText('user-123', 'Hello', 'test-token');
+    const result = await client.sender.sendSingleChatText('user-123', 'Hello', 'test-token');
 
     expect(result.success).toBe(false);
     expect(result.error).toBe('HTTP 503');
@@ -322,7 +319,7 @@ describe('DingTalkStreamClient — Single Chat', () => {
     ) as unknown as typeof fetch;
 
     const client = new DingTalkStreamClient(mockConfig);
-    const result = await client.sendSingleChatText('user-123', 'Hello', 'test-token');
+    const result = await client.sender.sendSingleChatText('user-123', 'Hello', 'test-token');
 
     expect(result.success).toBe(true);
     expect(result.processQueryKey).toBe('nested-key');

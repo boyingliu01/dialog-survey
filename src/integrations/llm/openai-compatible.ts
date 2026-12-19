@@ -2,6 +2,14 @@ import { error, info } from '../../utils/logger.js';
 import { RetryError } from '../../utils/retry.js';
 import type { LLMOptions, LLMRequest, LLMResponse, LLMService } from './base.js';
 
+/** Factory seam for `OpenAICompatibleLLM.fromEnv`, kept outside the class body. */
+export type OpenAICompatibleLLMFactory = (options: LLMOptions) => OpenAICompatibleLLM;
+
+/** Construct an OpenAI-compatible LLM from resolved options (module-level factory). */
+export function createOpenAICompatibleLLM(options: LLMOptions): OpenAICompatibleLLM {
+  return new OpenAICompatibleLLM(options);
+}
+
 // 支持的模型列表：doubao-seed-2.0-code, doubao-seed-2.0-pro, doubao-seed-2.0-lite,
 // doubao-seed-code, minimax-m2.5, glm-4.7, deepseek-v3.2, kimi-k2.5
 export const DEFAULT_MODEL = 'deepseek-v3.2';
@@ -199,7 +207,9 @@ export class OpenAICompatibleLLM implements LLMService {
     throw new Error('Embeddings API not implemented');
   }
 
-  static fromEnv(): OpenAICompatibleLLM {
+  static fromEnv(
+    factory: OpenAICompatibleLLMFactory = createOpenAICompatibleLLM
+  ): OpenAICompatibleLLM {
     const apiKey = firstEnv(API_KEY_VARS, '');
     if (!apiKey) {
       throw new Error(`${API_KEY_VARS.join(' or ')} not configured`);
@@ -214,7 +224,7 @@ export class OpenAICompatibleLLM implements LLMService {
       info('LLM_BASE_URL normalized', { from: rawBaseUrl, to: baseUrl });
     }
 
-    return new OpenAICompatibleLLM({
+    return factory({
       apiKey,
       baseUrl,
       model: firstEnv(MODEL_VARS, DEFAULT_MODEL),
