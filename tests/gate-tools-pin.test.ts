@@ -27,8 +27,11 @@ function readConfig(): GateToolsConfig {
 }
 
 /** Run the verifier against a config file of our choosing. */
-function runVerifier(configPath?: string): { code: number; stdout: string; stderr: string } {
-  const env = { ...process.env };
+function runVerifier(
+  configPath?: string,
+  envOverride?: NodeJS.ProcessEnv
+): { code: number; stdout: string; stderr: string } {
+  const env = { ...process.env, ...(envOverride ?? {}) };
   if (configPath) env['GATE_TOOLS_CONFIG'] = configPath;
   const result = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', env });
   return { code: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
@@ -410,5 +413,41 @@ describe('scripts/verify-gate-tools.cjs', () => {
     writeFileSync(path, '{ not json');
     const { code } = runVerifier(path);
     expect(code).toBe(2);
+  });
+});
+
+// Real-world case modelled below: `semgrep` is a symlink in /usr/local/bin
+// whose real script and `pysemgrep` companion live in ~/.local/bin, and PATH
+// contains only the symlink directory. The verifier must resolve the realpath
+// before probing or the self-reported version is an error string.
+describe('console-script companions', () => {
+  it('resolves a companion executable beside the real script, not the symlink dir', () => {
+    // semgrep's native wrapper execs `pysemgrep`, which lives beside the real
+    // console script (~/.local/bin) while PATH may only contain a symlink dir
+    // (/usr/local/bin). Without resolving the realpath the probe reports an
+    // error instead of a version and the pin is falsely "uncheckable".
+    const dir = mkdtempSync(join(tmpdir(), 'gate-tools-companion-'));
+    const base = join(dir, 'companion');
+    const real = join(base, 'real');
+    const link = join(base, 'link');
+    const fs = require('node:fs') as typeof import('node:fs');
+    fs.mkdirSync(real, { recursive: true });
+    fs.mkdirSync(link, { recursive: true });
+    fs.writeFileSync(
+      join(real, 'lizard'),
+      '#!/bin/sh\n' +
+        'if companion-helper >/dev/null 2>&1; then echo 7.8.9; else echo "companion missing" >&2; exit 1; fi\n',
+      { mode: 0o755 }
+    );
+    fs.writeFileSync(join(real, 'companion-helper'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.symlinkSync(join(real, 'lizard'), join(link, 'lizard'));
+    const config = {
+      lizard: { pinned: '7.8.9', package: 'lizard', why: 'x'.repeat(50) },
+    };
+    const configPath = join(dir, 'companion-gate-tools.json');
+    writeFileSync(configPath, JSON.stringify(config));
+    const { code, stdout } = runVerifier(configPath, { PATH: `${link}:/usr/bin:/bin` });
+    expect(code).toBe(0);
+    expect(stdout).toMatch(/ok\s+lizard/);
   });
 });

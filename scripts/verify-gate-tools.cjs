@@ -18,7 +18,8 @@
  */
 const { spawnSync } = require('node:child_process');
 const { readFileSync } = require('node:fs');
-const { join } = require('node:path');
+const { join, dirname } = require('node:path');
+const { realpathSync } = require('node:fs');
 
 const ROOT = join(__dirname, '..');
 // Overridable so the tests can point it at a deliberately wrong pin without
@@ -136,10 +137,39 @@ function outputOf(run) {
   return `${run.stdout ?? ''}${run.stderr ?? ''}`;
 }
 
+/**
+ * Environment for probing a tool.
+ *
+ * A console script's companion executables (semgrep's native wrapper execs
+ * `pysemgrep`) live beside the SCRIPT, not necessarily in `sysconfig`'s scripts
+ * dir: on this machine the script is ~/.local/bin/semgrep, symlinked into
+ * /usr/local/bin, while the interpreter reports /usr/local/bin. Resolving the
+ * real path of the script and prepending its directory is what makes a probe
+ * work when PATH omits user site (#internal-quality).
+ */
+function toolEnv(command) {
+  const which = spawnSync('sh', ['-c', 'command -v "$1"', 'sh', command], {
+    encoding: 'utf8',
+  });
+  const binary = (which.stdout ?? '').trim();
+  if (!binary || !binary.includes('/')) return process.env;
+  let dir;
+  try {
+    dir = dirname(realpathSync(binary));
+  } catch {
+    return process.env;
+  }
+  const separator = process.platform === 'win32' ? ';' : ':';
+  return { ...process.env, PATH: `${dir}${separator}${process.env.PATH ?? ''}` };
+}
+
 function probe(name, packageName) {
   const spec = PROBES[name];
   if (!spec) return { name, status: 'unprobeable' };
-  const run = spawnSync(spec.command, spec.args, { encoding: 'utf8' });
+  const run = spawnSync(spec.command, spec.args, {
+    encoding: 'utf8',
+    env: toolEnv(spec.command),
+  });
   // `spawnSync` sets `error` when the binary is absent; a non-zero exit with
   // output is still worth reading, because some tools warn and proceed.
   if (run.error) return { name, status: 'missing', detail: run.error.message };
