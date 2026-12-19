@@ -203,7 +203,21 @@ async function checkLLM(): Promise<LlmCheckResult> {
 async function runLlmProbe(config: LlmConfig): Promise<LlmCheckResult> {
   let result: LlmCheckResult;
   try {
-    const { response, latencyMs } = await probeLlm(config);
+    const start = Date.now();
+    const response = await fetch(config.baseUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages: [{ role: 'user', content: 'health check' }],
+        max_tokens: 10,
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const latencyMs = Date.now() - start;
     result = response.ok
       ? { status: 'ok', latencyMs, endpoint: config.baseUrl }
       : await degradeFromResponse(response, latencyMs, config.baseUrl);
@@ -247,35 +261,6 @@ function recentLlmFailure(): LlmCheckResult | null {
 function isLlmCacheFresh(): boolean {
   if (!llmCacheTime) return false;
   return Date.now() - llmCacheTime < LLM_CACHE_MS;
-}
-
-/**
- * Issue the probe request and time it.
- *
- * Deliberately has no `try`: both failure modes are classified by the CALLER
- * (`checkLlm`'s `catch` → `classifyLlmError`), because a timeout is `degraded`
- * while anything else is a hard `error`, and that distinction needs the thrown
- * value. Wrapping here would mean re-throwing a classified error from two
- * frames deeper for no benefit. Gate 4 still reports this as
- * `missing-error-handling`; that is the rule's limitation, not this function's
- * (xp-gate #912), and the fix belongs upstream rather than in a decorative try.
- */
-async function probeLlm(config: LlmConfig): Promise<{ response: Response; latencyMs: number }> {
-  const start = Date.now();
-  const response = await fetch(config.baseUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${config.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: config.model,
-      messages: [{ role: 'user', content: 'health check' }],
-      max_tokens: 10,
-    }),
-    signal: AbortSignal.timeout(30000),
-  });
-  return { response, latencyMs: Date.now() - start };
 }
 
 /**

@@ -214,6 +214,16 @@ describe('LLM probe stampede control (issue #227)', () => {
     vi.useRealTimers();
   });
 
+  it('handles a rejected LLM probe fetch without surfacing it to /health', async () => {
+    stubEnv();
+    mockFetch.mockRejectedValue(new Error('network down'));
+    const server = await app();
+    const res = await server.inject({ method: 'GET', url: '/health' });
+    expect(res.statusCode).toBeLessThan(500);
+    const body = res.json() as { checks: { llm: { status: string } } };
+    expect(body.checks.llm.status).toBe('error');
+  });
+
   it('collapses concurrent probes into a single upstream request', async () => {
     stubEnv();
     // A gate that needs the outer fetch count to stay at 1: the promise is
