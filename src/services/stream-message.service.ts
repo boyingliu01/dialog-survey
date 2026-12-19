@@ -3,6 +3,7 @@ import type { GraphResult } from '../core/graph.js';
 import { DEFAULT_MAX_FOLLOWUPS, type InterviewState } from '../core/types/index.js';
 import { InterviewStateRepository } from '../repositories/interview-state.repository.js';
 import { TemplateRepository } from '../repositories/template.repository.js';
+import { positiveEnvInt } from '../utils/env-number.js';
 import { error, info, warn } from '../utils/logger.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
 import { StreamMessageDedupCache, admitStreamMessage } from '../utils/stream-message-dedup.js';
@@ -14,7 +15,7 @@ import {
   parseStreamMessage,
   sendReply as sendReplyUnsafe,
 } from '../utils/stream-message-utils.js';
-import { START_SIGNAL_REPLY, isStartSignal } from './start-signal.js';
+import { type TurnGateDeps, streamTurnGatekeeper } from './stream-turn-gatekeeper.js';
 export type {
   StreamMessage,
   ParsedStreamMessage,
@@ -89,18 +90,6 @@ async function lookupInviteeName(
 
   const invitees = plan.inviteeData as { userId: string; name?: string }[];
   return invitees.find((invitee) => invitee.userId === userId)?.name;
-}
-
-/**
- * Read a positive integer setting, falling back when it is absent, unparsable,
- * or non-positive.
- *
- * Three call sites repeated the same `parseInt` + `isNaN` + `<= 0` dance with
- * their own default; centralising it keeps the fallback rule in one place.
- */
-function positiveEnvInt(name: string, fallback: number): number {
-  const raw = Number.parseInt(process.env[name] || String(fallback), 10);
-  return Number.isNaN(raw) || raw <= 0 ? fallback : raw;
 }
 
 /**
@@ -281,6 +270,7 @@ export class StreamMessageService {
   private repo: InterviewStateRepository;
   private userLocks = new Map<string, Promise<void>>();
   private readonly dedupCache = new StreamMessageDedupCache();
+  private readonly gateDeps: TurnGateDeps;
 
   /**
    * @param repo State persistence for the turn's own interview.
@@ -296,6 +286,12 @@ export class StreamMessageService {
     private templateRepo?: TemplateRepository
   ) {
     this.repo = repo;
+    this.gateDeps = {
+      repo,
+      sendReply: (webhook, content) => this.sendReply(webhook, content),
+      finishWithReply: (webhook, response, interviewId) =>
+        this.finishWithReply(webhook, response, interviewId),
+    };
   }
 
   parseStreamMessage = parseStreamMessage;
@@ -347,7 +343,7 @@ export class StreamMessageService {
     retryCount = 0,
     prisma?: PrismaClient
   ): Promise<{ success: boolean; response?: string; error?: string }> {
-    const accepted = this.acceptMessage(message);
+    const accepted = admitStreamMessage(message, this.dedupCache);
     if ('error' in accepted) return accepted;
     const { parsed } = accepted;
 
@@ -367,71 +363,6 @@ export class StreamMessageService {
     );
   }
 
-  /**
-   * Parse and gate an inbound message, returning it or the refusal to answer with.
-   *
-   * Every rejection here is silent from the user's side on purpose: a duplicate
-   * delivery and an empty body both arrive because DingTalk retried, and replying
-   * "invalid message" would make a retry look like a broken bot. The distinction is
-   * carried in `error` for the caller and the log, not for the user.
-   */
-  private acceptMessage(message: { data: string; headers: { messageId: string } }) {
-    return admitStreamMessage(message, this.dedupCache);
-  }
-
-  /**
-   * The two refusals that must happen before any turn work starts.
-   *
-   * Returns the reply to send when the turn must not proceed, or null to continue.
-   * Ordered: a start signal is acknowledged BEFORE the PROCESSING pre-write, because
-   * acknowledging it must not flip the state nor reach the graph (#231); the pre-write
-   * itself then aborts the turn if persistence is unavailable.
-   */
-  private async rejectBeforeTurn(
-    state: InterviewState,
-    parsed: { userId: string; content: string; sessionWebhook?: string },
-    wasPending: boolean
-  ): Promise<ProcessResult | null> {
-    const acknowledged = await this.acknowledgeStartSignal(state, parsed, wasPending);
-    if (acknowledged) return acknowledged;
-    return this.markProcessing(state, parsed.userId);
-  }
-
-  /**
-   * Answer a bare start signal without recording it as an answer (#231).
-   *
-   * Templates close their invitation with "准备好了直接回复任意消息，我们就开始", so the
-   * system explicitly invites a message that must not be stored — yet everything the
-   * interviewee sent became a `Response` and advanced the pointer. In the measured
-   * interview the greeting was followed by "开始", a role clarification, then "开始"
-   * again: q0 was stored as the literal string "开始", so two of 14 slots held no data.
-   *
-   * Returns the reply when the turn was a start signal, or null to let the caller
-   * process it as an answer. Only a NON-first turn qualifies: on a first turn the
-   * message is what triggers the greeting, and the graph still has to run planningNode
-   * to produce it.
-   */
-  private async acknowledgeStartSignal(
-    state: InterviewState,
-    parsed: { userId: string; content: string; sessionWebhook?: string },
-    wasPending: boolean
-  ): Promise<ProcessResult | null> {
-    if (wasPending || state.status !== 'ACTIVE') return null;
-    if (!isStartSignal(parsed.content)) return null;
-
-    info('Start signal acknowledged without consuming a question', {
-      userId: parsed.userId,
-      interviewId: state.interviewId,
-      currentQuestion: state.currentQuestion,
-      content: parsed.content,
-    });
-    return this.finishWithReply(
-      parsed.sessionWebhook,
-      START_SIGNAL_REPLY,
-      state.interviewId as string | undefined
-    );
-  }
-
   private async processMessageInternal(
     parsed: { userId: string; content: string; messageId?: string; sessionWebhook?: string },
     message: { data: string; headers: { messageId: string } },
@@ -442,7 +373,12 @@ export class StreamMessageService {
     if ('refusal' in opened) return opened.refusal;
     const { state, wasPending } = opened;
 
-    const rejection = await this.rejectBeforeTurn(state, parsed, wasPending);
+    const rejection = await streamTurnGatekeeper.rejectBeforeTurn(
+      state,
+      parsed,
+      wasPending,
+      this.gateDeps
+    );
     if (rejection) return rejection;
     const graphResult: GraphResult = await runInterviewGraph(
       state,
@@ -514,7 +450,7 @@ export class StreamMessageService {
     let state = await this.repo.findActiveInterview(parsed.userId);
 
     if (!state) {
-      const cooldown = await this.checkRestartCooldown(parsed);
+      const cooldown = await streamTurnGatekeeper.checkRestartCooldown(parsed, this.gateDeps);
       if (cooldown) return { refusal: cooldown };
       state = await this.startInterview(parsed.userId);
     }
@@ -533,61 +469,6 @@ export class StreamMessageService {
     }
 
     return { state, wasPending: state.status === 'PENDING' };
-  }
-
-  /**
-   * Persist the PROCESSING status before the LLM call, returning the reply on failure.
-   *
-   * This pre-write is what makes an interrupted turn detectable on the next message:
-   * a state stuck at PROCESSING means the user is resuming, not starting. So a write
-   * failure must ABORT the turn -- continuing would run the graph against a state
-   * nobody can see, and the next message would look like a fresh start.
-   */
-  private async markProcessing(
-    state: InterviewState,
-    userId: string
-  ): Promise<ProcessResult | null> {
-    state.status = 'PROCESSING';
-    try {
-      await this.repo.saveFullState(state.interviewId as string, state);
-      return null;
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : 'Unknown error';
-      error('Failed to persist user message before LLM call', { userId, error: errMsg });
-      return { success: false, error: errMsg };
-    }
-  }
-
-  /**
-   * A finished interview stays closed for a cooldown window so a stray inbound
-   * message cannot silently restart the dialog.
-   *
-   * Returns the reply payload when the cooldown blocked the restart, or null when
-   * the user is free to start a new interview.
-   */
-  private async checkRestartCooldown(parsed: {
-    userId: string;
-    sessionWebhook?: string;
-  }): Promise<{ success: boolean; response?: string; error?: string } | null> {
-    // Check for recently completed interview to prevent infinite restart
-    const completed = await this.repo.findCompletedInterview(parsed.userId);
-    if (!completed) return null;
-
-    const cooldownMs = positiveEnvInt('INTERVIEW_COOLDOWN_MINUTES', 30) * 60 * 1000;
-    const elapsed = Date.now() - completed.completedAt.getTime();
-    if (elapsed >= cooldownMs) return null;
-
-    const remainingMin = Math.ceil((cooldownMs - elapsed) / 60000);
-    const cooldownMsg = `您的访谈已经完成，感谢您的参与！如需再次访谈，请等待约 ${remainingMin} 分钟后重试。`;
-    if (parsed.sessionWebhook) {
-      await this.sendReply(parsed.sessionWebhook, cooldownMsg);
-    }
-    info('Cooldown active — blocked interview restart', {
-      userId: parsed.userId,
-      completedAt: completed.completedAt,
-      remainingMinutes: remainingMin,
-    });
-    return { success: true, response: cooldownMsg };
   }
 
   /** Create a fresh PENDING interview state for a user with no active one. */
