@@ -207,7 +207,7 @@ describe('TemplateRepository (Integration)', () => {
       const created = await repo.create({ name: '选择列表模板', content: { questions: ['Q1'] } });
       createdIds.push(created.id);
 
-      const items = await repo.findAllForSelect();
+      const items = await repo.usage.findAllForSelect();
       expect(items.length).toBeGreaterThanOrEqual(1);
       expect(items[0]).toHaveProperty('id');
       expect(items[0]).toHaveProperty('name');
