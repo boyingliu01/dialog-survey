@@ -153,8 +153,8 @@ async function seedInterviews(
 
 async function seedLoadtestData(prisma: PrismaClient): Promise<SeedData> {
   const apiKeyValue = 'loadtest-api-key';
-  const { hashApiKey } = await import('../../src/utils/security.js');
-  const keyHash = hashApiKey(apiKeyValue);
+  const { apiKey } = await import('../../src/utils/security.js');
+  const keyHash = apiKey.hashApiKey(apiKeyValue);
   await prisma.apiKey.upsert({
     where: { keyHash },
     update: {},

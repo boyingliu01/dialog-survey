@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { metricsOnRequest, metricsOnResponse, metricsRoutes } from '../src/api/metrics.js';
-import { httpRequestsTotal, resetMetricsForTest } from '../src/utils/metrics.js';
+import { metrics, resetMetricsForTest } from '../src/utils/metrics.js';
 
 vi.mock('../src/utils/logger.js', () => ({
   info: vi.fn(),
@@ -89,6 +89,6 @@ describe('GET /metrics', () => {
   });
 
   it('should count requests recorded through the shared counter', () => {
-    expect(httpRequestsTotal).toBeDefined();
+    expect(metrics.httpRequestsTotal).toBeDefined();
   });
 });

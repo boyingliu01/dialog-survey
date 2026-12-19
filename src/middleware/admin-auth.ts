@@ -2,7 +2,7 @@ import type {} from '@fastify/secure-session';
 import type { FastifyReply } from 'fastify';
 import type { FastifyRequest } from 'fastify/types/request.js';
 import { DEFAULT_SESSION_MAX_AGE } from '../config/constants.js';
-import { timingSafeEqualStrings } from '../utils/security.js';
+import { apiKey as securityApiKey } from '../utils/security.js';
 import type { AdminSession } from './session-auth.js';
 import { validateSession } from './session-auth.js';
 
@@ -69,7 +69,7 @@ async function authenticateByApiKey(
   // real fix is to set the variable.
   if (!adminApiKey) return sendConfigError(reply);
 
-  if (timingSafeEqualStrings(apiKey, adminApiKey)) {
+  if (securityApiKey.timingSafeEqualStrings(apiKey, adminApiKey)) {
     request.user = { userId: 'admin', role: 'admin' };
     request.adminAuthMode = 'api-key';
     return;

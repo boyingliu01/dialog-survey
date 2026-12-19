@@ -157,30 +157,43 @@ export class Gauge {
   }
 }
 
-export const httpRequestsTotal = new Counter(
+const httpRequestsTotal = new Counter(
   'dialog_survey_http_requests_total',
   'Total HTTP requests handled.'
 );
 
-export const httpRequestDurationMs = new Histogram(
+const httpRequestDurationMs = new Histogram(
   'dialog_survey_http_request_duration_ms',
   'HTTP request duration in milliseconds.'
 );
 
-export const processInfo = new Gauge(
+const processInfo = new Gauge(
   'dialog_survey_process_info',
   'Process metadata (always 1). Labeled with node version and pid.'
 );
 
-export const processUptimeSeconds = new Gauge(
+const processUptimeSeconds = new Gauge(
   'dialog_survey_process_uptime_seconds',
   'Process uptime in seconds.'
 );
 
-export const processMemoryBytes = new Gauge(
+const processMemoryBytes = new Gauge(
   'dialog_survey_process_memory_bytes',
   'Process memory usage in bytes (heap_used / rss).'
 );
+
+/**
+ * All registered metric instances, grouped under one export so the module
+ * stays within the max-exports budget. The instances are shared singletons —
+ * consumers mutate the same objects previously exported individually.
+ */
+export const metrics = {
+  httpRequestsTotal,
+  httpRequestDurationMs,
+  processInfo,
+  processUptimeSeconds,
+  processMemoryBytes,
+};
 
 export function renderPrometheus(): string {
   processUptimeSeconds.set(undefined, process.uptime());

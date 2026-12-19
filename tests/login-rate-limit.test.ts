@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createLoginRateLimiter } from '../src/utils/security.js';
+import { rateLimit } from '../src/utils/security.js';
+
+const { createLoginRateLimiter } = rateLimit;
 
 describe('createLoginRateLimiter', () => {
   it('blocks an IP once failures reach the configured maximum within the window', () => {

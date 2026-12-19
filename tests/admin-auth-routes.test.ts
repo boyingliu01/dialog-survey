@@ -9,7 +9,7 @@ import nunjucks from 'nunjucks';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminSession } from '../src/middleware/session-auth.js';
 import { adminAuthRoutes } from '../src/routes/admin-auth.js';
-import { loginRateLimiter } from '../src/utils/security.js';
+import { rateLimit } from '../src/utils/security.js';
 
 /**
  * @test ISSUE-214
@@ -55,7 +55,7 @@ describe('adminAuthRoutes', () => {
   });
 
   beforeEach(async () => {
-    loginRateLimiter.clear();
+    rateLimit.loginRateLimiter.clear();
     app = Fastify();
     await app.register(secureSession, {
       secret: 'a'.repeat(32),
