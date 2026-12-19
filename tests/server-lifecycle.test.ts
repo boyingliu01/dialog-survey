@@ -176,11 +176,13 @@ vi.mock('../src/integrations/dingtalk/message-sender.js', () => ({
 }));
 
 vi.mock('../src/utils/security.js', () => ({
-  securityMiddleware: vi.fn().mockResolvedValue(undefined),
-  createVerifyApiKey: vi.fn(() => {
-    if (lifecycle.createVerifyApiKeyError) throw lifecycle.createVerifyApiKeyError;
-    return vi.fn().mockResolvedValue(undefined);
-  }),
+  middleware: { securityMiddleware: vi.fn().mockResolvedValue(undefined) },
+  apiKey: {
+    createVerifyApiKey: vi.fn(() => {
+      if (lifecycle.createVerifyApiKeyError) throw lifecycle.createVerifyApiKeyError;
+      return vi.fn().mockResolvedValue(undefined);
+    }),
+  },
 }));
 
 vi.mock('../src/utils/logger.js', () => ({

@@ -26,7 +26,7 @@ import { ExportService } from '../../src/services/export.service.js';
 import { InterviewPlanService } from '../../src/services/interview-plan.service.js';
 import { TemplateDimensionService } from '../../src/services/template-dimension.service.js';
 import { renderMarkdown } from '../../src/utils/markdown.js';
-import { createVerifyApiKey, securityMiddleware } from '../../src/utils/security.js';
+import { middleware, apiKey as secApiKey } from '../../src/utils/security.js';
 import { registerTestAdminAuth } from './admin-auth.js';
 import { TestDatabase } from './test-db.js';
 
@@ -129,7 +129,7 @@ export async function createTestServer(): Promise<TestServer> {
   const analyticsService = new AnalyticsService(prisma);
   const exportService = new ExportService(prisma);
 
-  await securityMiddleware(fastify, prisma);
+  await middleware.securityMiddleware(fastify, prisma);
 
   // Skip rate limiting in tests (fastify.inject() bypasses it anyway)
 
@@ -140,7 +140,7 @@ export async function createTestServer(): Promise<TestServer> {
 
   // Skip cron jobs in tests
 
-  const verifyApiKey = createVerifyApiKey(prisma);
+  const verifyApiKey = secApiKey.createVerifyApiKey(prisma);
 
   await fastify.register(healthRoutes, { databaseHealth });
 

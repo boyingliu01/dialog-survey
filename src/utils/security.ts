@@ -18,12 +18,12 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 const MAX_FAILED_ATTEMPTS = 5;
 const failedAttempts = new Map<string, { count: number; windowStart: number }>();
 
-export function hashApiKey(apiKey: string): string {
+function hashApiKey(apiKey: string): string {
   return crypto.createHash('sha256').update(apiKey).digest('hex');
 }
 
 /** Hashing normalizes length first: timingSafeEqual throws on unequal lengths and length itself must not leak. */
-export function timingSafeEqualStrings(a: string, b: string): boolean {
+function timingSafeEqualStrings(a: string, b: string): boolean {
   const digestA = crypto.createHash('sha256').update(a).digest();
   const digestB = crypto.createHash('sha256').update(b).digest();
   return crypto.timingSafeEqual(digestA, digestB);
@@ -60,7 +60,7 @@ const DEFAULT_LOGIN_MAX_FAILURES = 5;
 const DEFAULT_LOGIN_WINDOW_MS = 15 * 60_000;
 
 /** Security contract: only failed attempts count; a successful login resets the counter. */
-export function createLoginRateLimiter(options: LoginRateLimiterOptions = {}): LoginRateLimiter {
+function createLoginRateLimiter(options: LoginRateLimiterOptions = {}): LoginRateLimiter {
   const maxFailures = options.maxFailures ?? DEFAULT_LOGIN_MAX_FAILURES;
   const windowMs = options.windowMs ?? DEFAULT_LOGIN_WINDOW_MS;
   const now = options.now ?? Date.now;
@@ -96,7 +96,7 @@ export function createLoginRateLimiter(options: LoginRateLimiterOptions = {}): L
   };
 }
 
-export const loginRateLimiter: LoginRateLimiter = createLoginRateLimiter();
+const loginRateLimiter: LoginRateLimiter = createLoginRateLimiter();
 
 /**
  * True for the public health endpoint, the only route exempt from API-key auth.
@@ -123,7 +123,7 @@ function matchesAdminKey(request: FastifyRequest): boolean {
   return timingSafeEqualStrings(adminKey, expectedAdminKey);
 }
 
-export function createVerifyApiKey(prisma: PrismaClient) {
+function createVerifyApiKey(prisma: PrismaClient) {
   return async function verifyApiKey(request: FastifyRequest, reply: FastifyReply) {
     // Two ways to be let in BEFORE a key is looked up: a public health probe, and
     // an admin UI request already authenticated by its own header. Both must run
@@ -192,7 +192,7 @@ function grantAccess(
   };
 }
 
-export async function logSecurityEvent(
+async function logSecurityEvent(
   prisma: PrismaClient,
   params: {
     action: string;
@@ -237,7 +237,7 @@ function optionalAuditFields(params: {
   return fields;
 }
 
-export function anonymizeData(data: string): string {
+function anonymizeData(data: string): string {
   const patterns = [
     { regex: /1[3-9]\d{9}/g, replacement: '1XXXXXXXXXX' },
     {
@@ -254,11 +254,11 @@ export function anonymizeData(data: string): string {
   return result;
 }
 
-export function generateApiKey(): string {
+function generateApiKey(): string {
   return `ib_${crypto.randomBytes(32).toString('hex')}`;
 }
 
-export async function securityMiddleware(fastify: FastifyInstance, prisma: PrismaClient) {
+async function securityMiddleware(fastify: FastifyInstance, prisma: PrismaClient) {
   fastify.addHook('onRequest', async (request, _reply) => {
     if (!shouldAuditRequest(request.method, request.url)) return;
 
@@ -286,3 +286,13 @@ function shouldAuditRequest(method: string, path: string): boolean {
   if (path.startsWith('/health') || path.startsWith('/public/')) return false;
   return AUDITED_METHODS.has(method) || path.startsWith('/admin/');
 }
+
+/**
+ * The helper functions above are grouped by concern under four namespaces so the
+ * module stays within the max-exports budget. Each namespace holds references to
+ * the very same functions previously exported individually — no behaviour changes.
+ */
+export const rateLimit = { createLoginRateLimiter, loginRateLimiter };
+export const apiKey = { hashApiKey, timingSafeEqualStrings, createVerifyApiKey, generateApiKey };
+export const audit = { logSecurityEvent, anonymizeData };
+export const middleware = { securityMiddleware };

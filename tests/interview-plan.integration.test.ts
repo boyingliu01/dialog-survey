@@ -6,7 +6,7 @@
  * Run: npx vitest run tests/interview-plan.integration.test.ts
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { hashApiKey } from '../src/utils/security.js';
+import { apiKey as secApiKey } from '../src/utils/security.js';
 import { type TestServer, createTestServer } from './helpers/test-server.js';
 
 const TEST_API_KEY = 'test-api-key-for-integration';
@@ -25,7 +25,7 @@ describe('InterviewPlan API (Integration)', () => {
   beforeEach(async () => {
     createdIds = { apiKeys: [], templates: [], interviewPlans: [] };
 
-    const keyHash = hashApiKey(TEST_API_KEY);
+    const keyHash = secApiKey.hashApiKey(TEST_API_KEY);
     let apiKey = await ctx.prisma.apiKey.findFirst({ where: { keyHash } });
     if (!apiKey) {
       apiKey = await ctx.prisma.apiKey.create({

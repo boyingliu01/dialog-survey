@@ -65,7 +65,7 @@ import { getAppVersion } from './utils/app-version.js';
 import { error, info, warn } from './utils/logger.js';
 import { renderMarkdown } from './utils/markdown.js';
 import { resolveAssetRoots } from './utils/path-resolver.js';
-import { createVerifyApiKey, securityMiddleware } from './utils/security.js';
+import { apiKey, middleware } from './utils/security.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -418,7 +418,7 @@ interface ApiRouteDeps {
 async function registerApiRoutes(
   fastify: FastifyInstance,
   deps: ApiRouteDeps,
-  verifyApiKey: ReturnType<typeof createVerifyApiKey>
+  verifyApiKey: ReturnType<typeof apiKey.createVerifyApiKey>
 ): Promise<void> {
   await fastify.register(healthRoutes, { databaseHealth: deps.databaseHealth });
 
@@ -520,7 +520,7 @@ async function registerSecurityPlugins(
   fastify: FastifyInstance,
   prisma: PrismaClient
 ): Promise<void> {
-  await securityMiddleware(fastify, prisma);
+  await middleware.securityMiddleware(fastify, prisma);
 
   const { secret: sessionSecret, salt: sessionSalt } = assertSessionEnv();
   await fastify.register(secureSession, {
@@ -756,7 +756,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
     owned.cronTasks.push(...registerScheduledJobs(applicationPrisma, owned.activeAuditCleanups));
 
-    await registerApiRoutes(fastify, deps, createVerifyApiKey(applicationPrisma));
+    await registerApiRoutes(fastify, deps, apiKey.createVerifyApiKey(applicationPrisma));
 
     return {
       fastify,

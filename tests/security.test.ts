@@ -1,13 +1,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../src/utils/prisma-client.js';
-import {
-  anonymizeData,
-  generateApiKey,
-  logSecurityEvent,
-  securityMiddleware,
-  timingSafeEqualStrings,
-} from '../src/utils/security.js';
+import { apiKey, audit, middleware } from '../src/utils/security.js';
+
+const { anonymizeData, logSecurityEvent } = audit;
+const { generateApiKey, timingSafeEqualStrings } = apiKey;
+const { securityMiddleware } = middleware;
 
 vi.mock('../src/utils/prisma-client.js', async (importOriginal) => {
   const mockFindFirst = vi.fn();
@@ -291,8 +289,8 @@ describe('verifyApiKey', () => {
   });
 
   it('should return 401 when no API key header is present', async () => {
-    const { createVerifyApiKey } = await import('../src/utils/security.js');
-    const verifyApiKey = createVerifyApiKey(mockPrisma as unknown as PrismaClient);
+    const { apiKey: secApiKey } = await import('../src/utils/security.js');
+    const verifyApiKey = secApiKey.createVerifyApiKey(mockPrisma as unknown as PrismaClient);
     const request = { headers: {} } as unknown as FastifyRequest;
     const reply = new ReplyClass();
 
@@ -305,14 +303,14 @@ describe('verifyApiKey', () => {
   });
 
   it('should set request.user when valid API key is found', async () => {
-    const { createVerifyApiKey } = await import('../src/utils/security.js');
+    const { apiKey: secApiKey } = await import('../src/utils/security.js');
     mockPrisma.apiKey.findFirst.mockResolvedValue({
       userId: 'user-123',
       id: 'key-456',
       role: 'user',
     });
 
-    const verifyApiKey = createVerifyApiKey(mockPrisma as unknown as PrismaClient);
+    const verifyApiKey = secApiKey.createVerifyApiKey(mockPrisma as unknown as PrismaClient);
     const request = {
       headers: { 'x-api-key': 'ib_abcdef1234567890' },
     } as unknown as FastifyRequest;
@@ -340,10 +338,10 @@ describe('verifyApiKey', () => {
    * behaviour, as far as the test suite is concerned.
    */
   it('should return 401 when API key is not found', async () => {
-    const { createVerifyApiKey } = await import('../src/utils/security.js');
+    const { apiKey: secApiKey } = await import('../src/utils/security.js');
     mockPrisma.apiKey.findFirst.mockResolvedValue(null);
 
-    const verifyApiKey = createVerifyApiKey(mockPrisma as unknown as PrismaClient);
+    const verifyApiKey = secApiKey.createVerifyApiKey(mockPrisma as unknown as PrismaClient);
     const request = { headers: { 'x-api-key': 'ib_invalid_key' } } as unknown as FastifyRequest;
     const reply = new ReplyClass();
 
@@ -355,10 +353,10 @@ describe('verifyApiKey', () => {
   });
 
   it('should default userId to unknown when keyRecord has no userId', async () => {
-    const { createVerifyApiKey } = await import('../src/utils/security.js');
+    const { apiKey: secApiKey } = await import('../src/utils/security.js');
     mockPrisma.apiKey.findFirst.mockResolvedValue({ id: 'key-789', userId: null, role: 'user' });
 
-    const verifyApiKey = createVerifyApiKey(mockPrisma as unknown as PrismaClient);
+    const verifyApiKey = secApiKey.createVerifyApiKey(mockPrisma as unknown as PrismaClient);
     const request = { headers: { 'x-api-key': 'ib_xyz98765' } } as unknown as FastifyRequest;
     const reply = new ReplyClass();
 

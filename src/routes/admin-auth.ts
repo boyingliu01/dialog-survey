@@ -5,7 +5,7 @@ import { DEFAULT_SESSION_MAX_AGE } from '../config/constants.js';
 import { createAdminMutationGuard } from '../middleware/admin-csrf.js';
 import type { AdminSession } from '../middleware/session-auth.js';
 import { validateSession } from '../middleware/session-auth.js';
-import { loginRateLimiter } from '../utils/security.js';
+import { rateLimit } from '../utils/security.js';
 
 declare module '@fastify/secure-session' {
   interface SessionData {
@@ -84,7 +84,7 @@ async function attemptLogin(
   fastify: FastifyInstance,
   request: FastifyRequest
 ): Promise<LoginOutcome> {
-  if (loginRateLimiter.isBlocked(request.ip)) {
+  if (rateLimit.loginRateLimiter.isBlocked(request.ip)) {
     fastify.log.warn('Admin login blocked: too many failed attempts');
     return { status: 429, error: '尝试次数过多，请稍后再试' };
   }
@@ -152,7 +152,7 @@ async function credentialRefusal(
 
 /** Record a failed attempt and answer with the generic 401. */
 function rejectBadCredentials(fastify: FastifyInstance, request: FastifyRequest): LoginRefusal {
-  loginRateLimiter.recordFailure(request.ip);
+  rateLimit.loginRateLimiter.recordFailure(request.ip);
   fastify.log.warn('Admin login failed: invalid credentials');
   return { status: 401, error: '用户名或密码错误' };
 }
@@ -165,7 +165,7 @@ async function completeLogin(
   reply: FastifyReply
 ): Promise<void> {
   fastify.log.info({ userId: username }, 'Admin login successful');
-  loginRateLimiter.reset(request.ip);
+  rateLimit.loginRateLimiter.reset(request.ip);
 
   const session: AdminSession = {
     userId: username,

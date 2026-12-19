@@ -6,7 +6,7 @@ import type {
   onResponseHookHandler,
 } from 'fastify';
 import { warn } from '../utils/logger.js';
-import { httpRequestDurationMs, httpRequestsTotal, renderPrometheus } from '../utils/metrics.js';
+import { metrics, renderPrometheus } from '../utils/metrics.js';
 
 const PROMETHEUS_CONTENT_TYPE = 'text/plain; version=0.0.4; charset=utf-8';
 
@@ -32,10 +32,10 @@ export const metricsOnResponse: onResponseHookHandler = async (request, reply) =
     return;
   }
   const labels = { method: request.method, route, status: String(reply.statusCode) };
-  httpRequestsTotal.inc(labels);
+  metrics.httpRequestsTotal.inc(labels);
   const start = elapsedStart.get(request);
   if (start !== undefined) {
-    httpRequestDurationMs.observe(labels, Number(process.hrtime.bigint() - start) / 1e6);
+    metrics.httpRequestDurationMs.observe(labels, Number(process.hrtime.bigint() - start) / 1e6);
   }
 };
 

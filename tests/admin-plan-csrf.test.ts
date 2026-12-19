@@ -6,7 +6,9 @@ import { interviewPlanRoutes, isAdministrativePlanMutation } from '../src/api/pl
 import { InterviewPlanRepository } from '../src/repositories/interview-plan.repository.js';
 import { InterviewPlanService } from '../src/services/interview-plan.service.js';
 import type { PrismaClient } from '../src/utils/prisma-client.js';
-import { createVerifyApiKey, hashApiKey } from '../src/utils/security.js';
+import { apiKey as secApiKey } from '../src/utils/security.js';
+
+const { createVerifyApiKey, hashApiKey } = secApiKey;
 import { getSharedTestPrisma } from './helpers/create-test-prisma.js';
 
 type BrowserState = {
