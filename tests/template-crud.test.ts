@@ -394,7 +394,7 @@ describe('TemplateRepository', () => {
       ];
       mockPrisma.template.findMany.mockResolvedValueOnce(treeData);
 
-      const result = await repo.findAllForAdminTree();
+      const result = await repo.usage.findAllForAdminTree();
 
       expect(result).toEqual(treeData);
       expect(mockPrisma.template.findMany).toHaveBeenCalledWith(
@@ -411,7 +411,7 @@ describe('TemplateRepository', () => {
       ];
       mockPrisma.template.findMany.mockResolvedValueOnce(selectData);
 
-      const result = await repo.findAllForSelect();
+      const result = await repo.usage.findAllForSelect();
 
       expect(result).toEqual(selectData);
       expect(mockPrisma.template.findMany).toHaveBeenCalledWith({
@@ -428,7 +428,7 @@ describe('TemplateRepository', () => {
       });
       mockPrisma.template.findUnique.mockResolvedValueOnce(withCounts);
 
-      const result = await repo.findByIdWithCounts('tpl-123');
+      const result = await repo.usage.findByIdWithCounts('tpl-123');
 
       expect(result).toEqual(withCounts);
       expect(mockPrisma.template.findUnique).toHaveBeenCalledWith({
@@ -491,7 +491,7 @@ describe('TemplateRepository', () => {
       mockPrisma.template.findMany.mockResolvedValueOnce(items);
       mockPrisma.template.count.mockResolvedValueOnce(10);
 
-      const result = await repo.findAllPaginated(1, 2);
+      const result = await repo.usage.findAllPaginated(1, 2);
 
       expect(result).toEqual({ items, total: 10, page: 1, limit: 2 });
       expect(mockPrisma.template.findMany).toHaveBeenCalledWith({
@@ -506,7 +506,7 @@ describe('TemplateRepository', () => {
       mockPrisma.template.findMany.mockResolvedValueOnce([]);
       mockPrisma.template.count.mockResolvedValueOnce(5);
 
-      const result = await repo.findAllPaginated(2, 10);
+      const result = await repo.usage.findAllPaginated(2, 10);
 
       expect(result.page).toBe(2);
       expect(mockPrisma.template.findMany).toHaveBeenCalledWith(
@@ -528,7 +528,7 @@ describe('TemplateRepository', () => {
       ]);
       mockPrisma.batchAnalysisReport.count.mockResolvedValueOnce(2);
 
-      const result = await repo.getUsageStats('tpl-123');
+      const result = await repo.usage.getUsageStats('tpl-123');
 
       expect(result).toEqual({
         templateId: 'tpl-123',
@@ -546,7 +546,7 @@ describe('TemplateRepository', () => {
       mockPrisma.interviewPlan.groupBy.mockResolvedValueOnce([{ status: 'COMPLETED', _count: 1 }]);
       mockPrisma.batchAnalysisReport.count.mockResolvedValueOnce(0);
 
-      const result = await repo.getUsageStats('tpl-safe');
+      const result = await repo.usage.getUsageStats('tpl-safe');
 
       expect(result.safeToDelete).toBe(true);
       expect(result.templateName).toBe('Unused Template');
@@ -555,7 +555,7 @@ describe('TemplateRepository', () => {
     it('should throw when template does not exist', async () => {
       mockPrisma.template.findUnique.mockResolvedValueOnce(null);
 
-      await expect(repo.getUsageStats('non-existent')).rejects.toThrow('Template not found');
+      await expect(repo.usage.getUsageStats('non-existent')).rejects.toThrow('Template not found');
     });
   });
 });

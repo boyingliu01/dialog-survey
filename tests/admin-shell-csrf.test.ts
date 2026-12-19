@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminTemplatesRoutes } from '../src/api/admin-templates.js';
 import { InterviewPlanRepository } from '../src/repositories/interview-plan.repository.js';
 import { InterviewRepository } from '../src/repositories/interview.repository.js';
+import { TemplateUsageRepository } from '../src/repositories/template-usage.repository.js';
 import { TemplateRepository } from '../src/repositories/template.repository.js';
 import { AnalysisService } from '../src/services/analysis.service.js';
 import { AnalyticsService } from '../src/services/analytics.service.js';
@@ -40,7 +41,7 @@ describe('admin shell CSRF transport', async () => {
 
   it('renders one generated token into the meta transport and logout form', async () => {
     // Given
-    vi.spyOn(TemplateRepository.prototype, 'findAllForAdminTree').mockResolvedValue([]);
+    vi.spyOn(TemplateUsageRepository.prototype, 'findAllForAdminTree').mockResolvedValue([]);
     const app = Fastify({ logger: false });
     apps.push(app);
     await app.register(secureSession, { secret: 'a'.repeat(32), salt: 'b'.repeat(16) });

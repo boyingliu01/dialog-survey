@@ -63,7 +63,7 @@ describe('Message.delivered persistence (issue #234)', () => {
 
   it('passes delivered through saveFullState', async () => {
     const interviewId = await createInterview('u-234-full-state');
-    const state = await repo.findStateById(interviewId);
+    const state = await repo.timeout.findStateById(interviewId);
     expect(state).not.toBeNull();
     if (!state) return;
 

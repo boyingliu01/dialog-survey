@@ -31,16 +31,18 @@ function failingDeps() {
   return {
     templateRepo: {
       findById: fail,
-      findByIdWithCounts: fail,
-      findAllPaginated: fail,
-      findAllForAdminTree: fail,
-      findAllForSelect: fail,
       create: fail,
       updateWithVersion: fail,
       publish: fail,
       deleteAndVerify: fail,
-      getUsageStats: fail,
       findAll: fail,
+      usage: {
+        findByIdWithCounts: fail,
+        findAllPaginated: fail,
+        findAllForAdminTree: fail,
+        findAllForSelect: fail,
+        getUsageStats: fail,
+      },
     },
     interviewPlanService: {
       countByStatusForTemplate: fail,
@@ -291,9 +293,11 @@ describe('admin-templates render helpers', () => {
         Promise.resolve(v);
     app = await createFailingApp({
       templateRepo: {
-        findAllPaginated: ok({ items: [], total: 0, page: 1, pageSize: 20 }),
-        findAllForAdminTree: ok([]),
-        findAllForSelect: ok([]),
+        usage: {
+          findAllPaginated: ok({ items: [], total: 0, page: 1, pageSize: 20 }),
+          findAllForAdminTree: ok([]),
+          findAllForSelect: ok([]),
+        },
       },
       interviewPlanService: {
         findByIdWithInterviewsAndCounts: ok({
@@ -381,11 +385,14 @@ describe('admin template deletion blockers', () => {
       templateRepo: {
         ...base.templateRepo,
         findById: () => Promise.resolve({ id: 'tpl-1', name: 'T', version: 1 }),
-        getUsageStats: () => Promise.resolve(usage),
         deleteAndVerify: ((id: string) => {
           deleted.push(id);
           return Promise.resolve(true);
         }) as never,
+        usage: {
+          ...base.templateRepo.usage,
+          getUsageStats: () => Promise.resolve(usage),
+        },
       },
     };
   }

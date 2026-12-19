@@ -208,7 +208,7 @@ async function deletionRefusal(
   const existing = await repo.findById(id);
   if (!existing) return { status: 404, body: htmlError('Template not found') };
 
-  const blocking = firstDeletionBlocker(await repo.getUsageStats(id));
+  const blocking = firstDeletionBlocker(await repo.usage.getUsageStats(id));
   if (blocking) return { status: 409, body: blocking };
 
   const verified = await repo.deleteAndVerify(id);
@@ -396,7 +396,7 @@ export async function registerTemplateCrudRoutes(
     { preHandler: adminAuth },
     async (request: FastifyRequest, reply: FastifyReply) => {
       try {
-        return await templateRepo.getUsageStats((request.params as { id: string }).id);
+        return await templateRepo.usage.getUsageStats((request.params as { id: string }).id);
       } catch (e) {
         const errMsg = e instanceof Error ? e.message : 'Failed';
         return reply.status(500).send({ error: errMsg });
@@ -412,7 +412,7 @@ export async function registerTemplateCrudRoutes(
       try {
         const qp = (_r.query as Record<string, string | undefined>)['page'];
         const page = qp ? Math.max(1, Number.parseInt(qp, 10)) : 1;
-        const result = await templateRepo.findAllPaginated(page, 20);
+        const result = await templateRepo.usage.findAllPaginated(page, 20);
         const rows = result.items.map(
           (t) =>
             `<tr><td>${escapeCell(t.id)}</td><td>${escapeCell(t.name)}</td><td>${t.status}</td><td>v${t.version}</td></tr>`

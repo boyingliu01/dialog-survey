@@ -33,7 +33,7 @@ function registerAdminTree(fastify: FastifyInstance, { templateRepo }: AdminRout
     { preHandler: adminAuth },
     async (_request: FastifyRequest, reply: FastifyReply) => {
       try {
-        const templates = await templateRepo.findAllForAdminTree();
+        const templates = await templateRepo.usage.findAllForAdminTree();
         const templatesWithPlans = templates.map((t) => ({
           ...t,
           _plans: t.interviewPlans.map((p) => ({
@@ -112,7 +112,7 @@ function registerAnalyticsPage(
             analyticsService.getStatusDistribution(),
             analyticsService.getPlanCompletionRates(),
             analyticsService.getWeeklyTrend(),
-            templateRepo.findAllForSelect(),
+            templateRepo.usage.findAllForSelect(),
             interviewPlanService.findAllForSelect(),
           ]);
         return reply.view('analytics/index.njk', {

@@ -129,7 +129,7 @@ export class InterviewTimeoutService {
   private async listStalled(now: Date): Promise<string[]> {
     const cutoff = new Date(now.getTime() - this.timeoutMs);
     try {
-      return await this.deps.repo.findStalledInterviewIds(cutoff);
+      return await this.deps.repo.timeout.findStalledInterviewIds(cutoff);
     } catch (err) {
       error('Timeout sweep could not list stalled interviews', { error: describe(err) });
       return [];
@@ -147,7 +147,7 @@ export class InterviewTimeoutService {
     now: Date
   ): Promise<'nudged' | 'interrupted' | 'skipped'> {
     try {
-      const state = await this.deps.repo.findStateById(interviewId);
+      const state = await this.deps.repo.timeout.findStateById(interviewId);
       if (!state || !this.isQuiet(state, now)) return 'skipped';
       if (state.nudgeCount >= this.maxNudges) return await this.interrupt(interviewId, state);
       await this.nudge(interviewId, state);
@@ -179,7 +179,7 @@ export class InterviewTimeoutService {
    * coverage of a question nobody answered. INTERRUPTED is the honest end state.
    */
   private async interrupt(interviewId: string, state: InterviewState): Promise<'interrupted'> {
-    const closed = await this.deps.repo.markInterrupted(interviewId, state.version);
+    const closed = await this.deps.repo.timeout.markInterrupted(interviewId, state.version);
     if (!closed) {
       // The interviewee replied while this sweep was deciding. Their turn wins.
       info('Interview resumed before it could be interrupted', { interviewId });

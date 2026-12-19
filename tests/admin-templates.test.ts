@@ -175,7 +175,7 @@ describe('TemplateRepository - findAllPaginated', () => {
     mockPrisma.template.findMany.mockResolvedValueOnce(items);
     mockPrisma.template.count.mockResolvedValueOnce(2);
 
-    const result = await repo.findAllPaginated(1, 20);
+    const result = await repo.usage.findAllPaginated(1, 20);
 
     expect(result.items).toEqual(items);
     expect(result.total).toBe(2);
@@ -204,7 +204,7 @@ describe('TemplateRepository - findAllPaginated', () => {
     mockPrisma.template.findMany.mockResolvedValueOnce(items);
     mockPrisma.template.count.mockResolvedValueOnce(50);
 
-    const result = await repo.findAllPaginated(2, 20);
+    const result = await repo.usage.findAllPaginated(2, 20);
 
     expect(result.items).toEqual(items);
     expect(result.total).toBe(50);
@@ -220,7 +220,7 @@ describe('TemplateRepository - findAllPaginated', () => {
     mockPrisma.template.findMany.mockResolvedValueOnce([]);
     mockPrisma.template.count.mockResolvedValueOnce(45);
 
-    const result = (await repo.findAllPaginated(3, 20)) as Record<string, unknown>;
+    const result = (await repo.usage.findAllPaginated(3, 20)) as Record<string, unknown>;
 
     expect(result['skip']).toBeUndefined();
     expect(result['page']).toBe(3);
@@ -280,7 +280,7 @@ describe('TemplateRepository - getUsageStats', () => {
     mockPrisma.interviewPlan.groupBy.mockResolvedValueOnce([]);
     mockPrisma.batchAnalysisReport.count.mockResolvedValueOnce(0);
 
-    await expect(repo.getUsageStats('nonexistent')).rejects.toThrow('Template not found');
+    await expect(repo.usage.getUsageStats('nonexistent')).rejects.toThrow('Template not found');
   });
 
   it('should return correct stats from groupBy results', async () => {
@@ -296,7 +296,7 @@ describe('TemplateRepository - getUsageStats', () => {
     ]);
     mockPrisma.batchAnalysisReport.count.mockResolvedValueOnce(3);
 
-    const result = await repo.getUsageStats('tpl-1');
+    const result = await repo.usage.getUsageStats('tpl-1');
 
     expect(result.templateId).toBe('tpl-1');
     expect(result.templateName).toBe('Test Template');
@@ -319,7 +319,7 @@ describe('TemplateRepository - getUsageStats', () => {
     mockPrisma.interviewPlan.groupBy.mockResolvedValueOnce([]);
     mockPrisma.batchAnalysisReport.count.mockResolvedValueOnce(0);
 
-    const result = await repo.getUsageStats('tpl-1');
+    const result = await repo.usage.getUsageStats('tpl-1');
 
     expect(result.safeToDelete).toBe(false);
   });
@@ -330,7 +330,7 @@ describe('TemplateRepository - getUsageStats', () => {
     mockPrisma.interviewPlan.groupBy.mockResolvedValueOnce([]);
     mockPrisma.batchAnalysisReport.count.mockResolvedValueOnce(0);
 
-    const result = await repo.getUsageStats('tpl-1');
+    const result = await repo.usage.getUsageStats('tpl-1');
 
     expect(result.safeToDelete).toBe(false);
   });
@@ -341,7 +341,7 @@ describe('TemplateRepository - getUsageStats', () => {
     mockPrisma.interviewPlan.groupBy.mockResolvedValueOnce([]);
     mockPrisma.batchAnalysisReport.count.mockResolvedValueOnce(0);
 
-    const result = await repo.getUsageStats('tpl-1');
+    const result = await repo.usage.getUsageStats('tpl-1');
 
     expect(result.safeToDelete).toBe(false);
   });
@@ -352,7 +352,7 @@ describe('TemplateRepository - getUsageStats', () => {
     mockPrisma.interviewPlan.groupBy.mockResolvedValueOnce([{ status: 'RUNNING', _count: 1 }]);
     mockPrisma.batchAnalysisReport.count.mockResolvedValueOnce(0);
 
-    const result = await repo.getUsageStats('tpl-1');
+    const result = await repo.usage.getUsageStats('tpl-1');
 
     expect(result.safeToDelete).toBe(false);
   });
@@ -363,7 +363,7 @@ describe('TemplateRepository - getUsageStats', () => {
     mockPrisma.interviewPlan.groupBy.mockResolvedValueOnce([{ status: 'PENDING', _count: 1 }]);
     mockPrisma.batchAnalysisReport.count.mockResolvedValueOnce(0);
 
-    const result = await repo.getUsageStats('tpl-1');
+    const result = await repo.usage.getUsageStats('tpl-1');
 
     expect(result.safeToDelete).toBe(false);
   });
@@ -377,7 +377,7 @@ describe('TemplateRepository - getUsageStats', () => {
     mockPrisma.interviewPlan.groupBy.mockResolvedValueOnce([{ status: 'COMPLETED', _count: 1 }]);
     mockPrisma.batchAnalysisReport.count.mockResolvedValueOnce(0);
 
-    const result = await repo.getUsageStats('tpl-1');
+    const result = await repo.usage.getUsageStats('tpl-1');
 
     expect(result.safeToDelete).toBe(true);
   });
@@ -388,7 +388,7 @@ describe('TemplateRepository - getUsageStats', () => {
     mockPrisma.interviewPlan.groupBy.mockResolvedValueOnce([]);
     mockPrisma.batchAnalysisReport.count.mockResolvedValueOnce(0);
 
-    const result = await repo.getUsageStats('tpl-empty');
+    const result = await repo.usage.getUsageStats('tpl-empty');
 
     expect(result.safeToDelete).toBe(true);
     expect(result.interviews.total).toBe(0);

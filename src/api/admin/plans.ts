@@ -124,7 +124,7 @@ function registerNewPlanForm(
     { preHandler: adminAuth },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { templateId } = (request.query as Record<string, string | undefined>) || {};
-      const templates = await templateRepo.findAllForSelect();
+      const templates = await templateRepo.usage.findAllForSelect();
       return reply.view('admin/content/plan-form.njk', {
         templates,
         selectedTemplateId: templateId || null,
@@ -146,7 +146,7 @@ function registerEditPlanForm(
       const { id } = request.params as { id: string };
       const plan = await interviewPlanService.findByIdWithTemplate(id);
       if (!plan) return reply.status(404).type('text/html').send('计划不存在');
-      const templates = await templateRepo.findAllForSelect();
+      const templates = await templateRepo.usage.findAllForSelect();
       return reply.view('admin/content/plan-form.njk', {
         templates,
         plan,
@@ -169,7 +169,7 @@ function registerTemplateInfo(
     { preHandler: adminAuth },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string };
-      const template = await templateRepo.findByIdWithCounts(id);
+      const template = await templateRepo.usage.findByIdWithCounts(id);
       if (!template) return reply.status(404).type('text/html').send('模板不存在');
       const { content: parsedContent, questions } = parseTemplateContent(template.content);
       const tpl = {

@@ -70,10 +70,14 @@ function build(options: {
   const saveState = vi.fn().mockResolvedValue(undefined);
   const markInterrupted = vi.fn().mockResolvedValue(options.markSucceeds ?? true);
   const repo = {
-    findStalledInterviewIds: vi.fn().mockResolvedValue(options.ids ?? Object.keys(options.states)),
-    findStateById: vi.fn(async (id: string) => options.states[id] ?? null),
     saveState,
-    markInterrupted,
+    timeout: {
+      findStalledInterviewIds: vi
+        .fn()
+        .mockResolvedValue(options.ids ?? Object.keys(options.states)),
+      findStateById: vi.fn(async (id: string) => options.states[id] ?? null),
+      markInterrupted,
+    },
   };
   const send = vi.fn().mockResolvedValue(undefined);
   const service = new InterviewTimeoutService({
@@ -184,13 +188,15 @@ describe('InterviewTimeoutService (issue #232)', () => {
   it('keeps sweeping after one interview throws', async () => {
     const good = stalledState(2);
     const repo = {
-      findStalledInterviewIds: vi.fn().mockResolvedValue(['bad', 'good']),
-      findStateById: vi.fn(async (id: string) => {
-        if (id === 'bad') throw new Error('db exploded');
-        return good;
-      }),
       saveState: vi.fn().mockResolvedValue(undefined),
-      markInterrupted: vi.fn().mockResolvedValue(true),
+      timeout: {
+        findStalledInterviewIds: vi.fn().mockResolvedValue(['bad', 'good']),
+        findStateById: vi.fn(async (id: string) => {
+          if (id === 'bad') throw new Error('db exploded');
+          return good;
+        }),
+        markInterrupted: vi.fn().mockResolvedValue(true),
+      },
     };
     const send = vi.fn().mockResolvedValue(undefined);
     const service = new InterviewTimeoutService({
@@ -208,10 +214,12 @@ describe('InterviewTimeoutService (issue #232)', () => {
 
   it('reports an empty sweep instead of throwing when the listing fails', async () => {
     const repo = {
-      findStalledInterviewIds: vi.fn().mockRejectedValue(new Error('db down')),
-      findStateById: vi.fn(),
       saveState: vi.fn(),
-      markInterrupted: vi.fn(),
+      timeout: {
+        findStalledInterviewIds: vi.fn().mockRejectedValue(new Error('db down')),
+        findStateById: vi.fn(),
+        markInterrupted: vi.fn(),
+      },
     };
     const service = new InterviewTimeoutService({
       repo: repo as never,
@@ -231,10 +239,12 @@ describe('InterviewTimeoutService (issue #232)', () => {
   it('honours the configured idle window', async () => {
     const state = stalledState(2);
     const repo = {
-      findStalledInterviewIds: vi.fn().mockResolvedValue(['interview-1']),
-      findStateById: vi.fn(async () => state),
       saveState: vi.fn().mockResolvedValue(undefined),
-      markInterrupted: vi.fn().mockResolvedValue(true),
+      timeout: {
+        findStalledInterviewIds: vi.fn().mockResolvedValue(['interview-1']),
+        findStateById: vi.fn(async () => state),
+        markInterrupted: vi.fn().mockResolvedValue(true),
+      },
     };
     const send = vi.fn().mockResolvedValue(undefined);
     // A 3-hour window means a 2-hour silence is not yet stalled.
