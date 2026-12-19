@@ -2,6 +2,7 @@ import { messageSender } from '../integrations/dingtalk/message-sender.js';
 import { error, info, warn } from '../utils/logger.js';
 import { PlanStatus, SendStatus } from '../utils/prisma-client.js';
 import { InterviewPlanServiceBase } from './interview-plan-base.service.js';
+import { planResendRecorder } from './plan-resend-recorder.js';
 
 /** How many invitations went out and how many did not. */
 interface SendTally {
@@ -216,12 +217,24 @@ export class InterviewPlanSendService extends InterviewPlanServiceBase {
 
     try {
       await this.sendInvitation(interview.userId, interview.plan.name, invitationPrompt);
-      await this.recordResendSuccess(planId, interviewId, wasAlreadyCounted);
+      await planResendRecorder.recordResend(
+        this.prisma,
+        planId,
+        interviewId,
+        { status: 'success' },
+        wasAlreadyCounted
+      );
       info('Resent invitation', { planId, interviewId, userId: interview.userId });
       return { success: true };
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
-      await this.recordResendFailure(planId, interviewId, errorMsg, wasAlreadyCounted);
+      await planResendRecorder.recordResend(
+        this.prisma,
+        planId,
+        interviewId,
+        { status: 'failure', errorMsg },
+        wasAlreadyCounted
+      );
       error('Failed to resend invitation', {
         planId,
         interviewId,
@@ -261,47 +274,6 @@ export class InterviewPlanSendService extends InterviewPlanServiceBase {
     const invitationPrompt = parseInvitationPrompt(template?.content, interview.plan.templateId);
     // Safe: the guard above returned early unless `plan` was present and matched.
     return { interview: { ...interview, plan: interview.plan }, invitationPrompt };
-  }
-
-  /** Mark the interview sent and bump the plan counter only on a first send. */
-  private async recordResendSuccess(
-    planId: string,
-    interviewId: string,
-    wasAlreadyCounted: boolean
-  ): Promise<void> {
-    await this.prisma.interview.update({
-      where: { id: interviewId },
-      data: { sendStatus: SendStatus.SENT, sentAt: new Date(), sendError: null },
-    });
-    if (!wasAlreadyCounted) await this.bumpPlanCounter(planId, 'sentCount');
-  }
-
-  /** Mark the interview failed and bump the failure counter only on a first send. */
-  private async recordResendFailure(
-    planId: string,
-    interviewId: string,
-    errorMsg: string,
-    wasAlreadyCounted: boolean
-  ): Promise<void> {
-    await this.prisma.interview.update({
-      where: { id: interviewId },
-      data: { sendStatus: SendStatus.FAILED, sendError: errorMsg },
-    });
-    if (!wasAlreadyCounted) await this.bumpPlanCounter(planId, 'failedCount');
-  }
-
-  /**
-   * Increment one of the plan's send counters.
-   *
-   * Called only when the interview was NOT already SENT or FAILED -- otherwise a
-   * resend would inflate the plan's totals every time an admin retried, and the
-   * dashboard's success rate would drift away from the real one.
-   */
-  private async bumpPlanCounter(planId: string, field: 'sentCount' | 'failedCount'): Promise<void> {
-    await this.prisma.interviewPlan.update({
-      where: { id: planId },
-      data: { [field]: { increment: 1 } },
-    });
   }
 
   protected async sendInvitation(
