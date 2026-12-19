@@ -500,7 +500,7 @@ export class InterviewPlanService extends InterviewPlanSendService {
     if (!client || !tokenMgr) return super.sendInvitation(userId, planName, invitationPrompt);
 
     const token = await tokenMgr.getAccessToken();
-    const result = await client.sendSingleChatMarkdown(
+    const result = await client.sender.sendSingleChatMarkdown(
       userId,
       '访谈邀请',
       invitationBody(planName, invitationPrompt),

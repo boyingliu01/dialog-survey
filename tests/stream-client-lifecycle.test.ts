@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
+import type { StreamCircuitBreaker } from '../src/integrations/dingtalk/stream-circuit-breaker.js';
 
 /**
  * @test REQ-155-STREAM-LIFECYCLE
@@ -56,9 +57,7 @@ const CIRCUIT_COOLDOWN_MS = 30_000;
 const config = { clientId: 'key', clientSecret: 'secret' };
 
 interface Internals {
-  circuitState: string;
-  circuitOpenedAt: number | undefined;
-  failureCount: number;
+  circuit: StreamCircuitBreaker;
   reconnectAttempts: number;
   connected: boolean;
   isConnecting: boolean;
@@ -140,8 +139,8 @@ describe('DingTalkStreamClient lifecycle', () => {
         ws.emit('close', 1006, Buffer.from('boom'));
       }
 
-      expect(internals(client).circuitState).toBe('OPEN');
-      expect(internals(client).circuitOpenedAt).toBeTypeOf('number');
+      expect(internals(client).circuit.state).toBe('OPEN');
+      expect(internals(client).circuit.openedAt).toBeTypeOf('number');
       expect(mockInfo).toHaveBeenCalledWith(
         'Circuit breaker OPEN',
         expect.objectContaining({ cooldownMs: CIRCUIT_COOLDOWN_MS })
@@ -187,14 +186,14 @@ describe('DingTalkStreamClient lifecycle', () => {
       for (let i = 0; i < FAILURE_THRESHOLD; i++) {
         ws.emit('close', 1006, Buffer.from('boom'));
       }
-      const openedAt = internals(client).circuitOpenedAt;
+      const openedAt = internals(client).circuit.openedAt;
       if (openedAt === undefined) throw new Error('circuit never opened');
 
       // Wait out the cooldown, then attempt a reconnect.
       vi.setSystemTime(openedAt + CIRCUIT_COOLDOWN_MS + 1);
       client.reconnect();
-      expect(internals(client).circuitState).toBe('HALF_OPEN');
-      expect(internals(client).failureCount).toBe(0);
+      expect(internals(client).circuit.state).toBe('HALF_OPEN');
+      expect(internals(client).circuit.count).toBe(0);
 
       // A failure while HALF_OPEN reopens the circuit immediately.
       await vi.advanceTimersByTimeAsync(1000);
@@ -202,15 +201,16 @@ describe('DingTalkStreamClient lifecycle', () => {
       if (!fresh) throw new Error('no socket after reconnect');
       fresh.emit('close', 1006, Buffer.from('still bad'));
 
-      expect(internals(client).circuitState).toBe('OPEN');
+      expect(internals(client).circuit.state).toBe('OPEN');
     });
 
     it('keeps the circuit OPEN while the cooldown is still running', async () => {
       const client = new DingTalkStreamClient(config);
-      await connectWithFakeSocket(client);
+      const ws = await connectWithFakeSocket(client);
+      for (let i = 0; i < FAILURE_THRESHOLD; i++) {
+        ws.emit('close', 1006, Buffer.from('boom'));
+      }
       const inner = internals(client);
-      inner.circuitState = 'OPEN';
-      inner.circuitOpenedAt = Date.now();
       const attemptsBefore = inner.reconnectAttempts;
 
       client.reconnect();
@@ -309,7 +309,7 @@ describe('DingTalkStreamClient lifecycle', () => {
       const client = new DingTalkStreamClient(config);
       const ws = await connectWithFakeSocket(client);
       const seen: Array<{ code: number; reason: string }> = [];
-      client.on('disconnected', (payload) => {
+      client.events.on('disconnected', (payload) => {
         seen.push(payload as { code: number; reason: string });
       });
 

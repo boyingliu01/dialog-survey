@@ -7,6 +7,11 @@ import { positiveEnvInt } from '../utils/env-number.js';
 import { error, info, warn } from '../utils/logger.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
 import { StreamMessageDedupCache, admitStreamMessage } from '../utils/stream-message-dedup.js';
+
+/** Module-level factory for the dedup cache, kept outside the service class body. */
+export function createStreamMessageDedupCache(): StreamMessageDedupCache {
+  return new StreamMessageDedupCache();
+}
 import {
   type ParsedStreamMessage,
   type ProcessResult,
@@ -269,7 +274,7 @@ type TurnContext = {
 export class StreamMessageService {
   private repo: InterviewStateRepository;
   private userLocks = new Map<string, Promise<void>>();
-  private readonly dedupCache = new StreamMessageDedupCache();
+  private readonly dedupCache: StreamMessageDedupCache;
   private readonly gateDeps: TurnGateDeps;
 
   /**
@@ -283,9 +288,11 @@ export class StreamMessageService {
    */
   constructor(
     repo: InterviewStateRepository,
-    private templateRepo?: TemplateRepository
+    private templateRepo?: TemplateRepository,
+    dedupCache: StreamMessageDedupCache = createStreamMessageDedupCache()
   ) {
     this.repo = repo;
+    this.dedupCache = dedupCache;
     this.gateDeps = {
       repo,
       sendReply: (webhook, content) => this.sendReply(webhook, content),

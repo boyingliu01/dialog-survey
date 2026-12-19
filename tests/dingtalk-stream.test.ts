@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { DingTalkStreamClient } from '../src/integrations/dingtalk/stream-client.js';
+import {
+  buildAck,
+  buildWebSocketUrl,
+  getConnectionToken,
+  parseMessage,
+} from '../src/integrations/dingtalk/stream-protocol.js';
 
 // Every test here drives the socket by invoking captured handlers directly, so
 // a real connection buys nothing — but it does open network I/O to
@@ -123,8 +129,7 @@ describe('DingTalkStreamClient', () => {
         json: async () => mockConnectionResponse,
       });
 
-      const client = new DingTalkStreamClient(mockConfig);
-      const token = await client.getConnectionToken();
+      const token = await getConnectionToken(mockConfig);
 
       expect(token).toEqual(mockConnectionResponse);
       expect(global.fetch).toHaveBeenCalledWith(
@@ -150,8 +155,9 @@ describe('DingTalkStreamClient', () => {
         statusText: 'Unauthorized',
       });
 
-      const client = new DingTalkStreamClient(mockConfig);
-      await expect(client.getConnectionToken()).rejects.toThrow('Failed to get connection token');
+      await expect(getConnectionToken(mockConfig)).rejects.toThrow(
+        'Failed to get connection token'
+      );
     });
 
     /**
@@ -164,8 +170,7 @@ describe('DingTalkStreamClient', () => {
         json: async () => ({ error: 'Invalid credentials' }),
       });
 
-      const client = new DingTalkStreamClient(mockConfig);
-      await expect(client.getConnectionToken()).rejects.toThrow('endpoint or ticket missing');
+      await expect(getConnectionToken(mockConfig)).rejects.toThrow('endpoint or ticket missing');
     });
 
     /**
@@ -178,8 +183,7 @@ describe('DingTalkStreamClient', () => {
         json: async () => mockConnectionResponse,
       });
 
-      const client = new DingTalkStreamClient(mockConfig);
-      await client.getConnectionToken();
+      await getConnectionToken(mockConfig);
 
       const callArgs = (global.fetch as import('vitest').Mock).mock.calls[0];
       const body = JSON.parse(callArgs[1].body);
@@ -196,8 +200,7 @@ describe('DingTalkStreamClient', () => {
      * @intent 验证构建正确的WebSocket URL
      */
     it('should build correct WebSocket URL', async () => {
-      const client = new DingTalkStreamClient(mockConfig);
-      const url = client.buildWebSocketUrl(mockConnectionResponse);
+      const url = buildWebSocketUrl(mockConnectionResponse);
       expect(url).toBe('wss://wss-open-connection.dingtalk.com:443/connect?ticket=test-ticket-123');
     });
 
@@ -252,8 +255,7 @@ describe('DingTalkStreamClient', () => {
      * @intent 验证传入消息的解析
      */
     it('should parse incoming message correctly', () => {
-      const client = new DingTalkStreamClient(mockConfig);
-      const message = client.parseMessage(JSON.stringify(mockMessage));
+      const message = parseMessage(JSON.stringify(mockMessage));
 
       expect(message.specVersion).toBe('1.0');
       expect(message.type).toBe('CALLBACK');
@@ -266,8 +268,7 @@ describe('DingTalkStreamClient', () => {
      * @intent 验证数据字段解析为JSON
      */
     it('should parse data field as JSON', () => {
-      const client = new DingTalkStreamClient(mockConfig);
-      const message = client.parseMessage(JSON.stringify(mockMessage));
+      const message = parseMessage(JSON.stringify(mockMessage));
       const data = JSON.parse(message.data);
 
       expect(data.senderStaffId).toBe('user-123');
@@ -279,9 +280,8 @@ describe('DingTalkStreamClient', () => {
      * @intent 验证无效消息格式处理
      */
     it('should handle invalid message format', () => {
-      const client = new DingTalkStreamClient(mockConfig);
       expect(() => {
-        client.parseMessage('invalid json');
+        parseMessage('invalid json');
       }).toThrow();
     });
 
@@ -297,7 +297,7 @@ describe('DingTalkStreamClient', () => {
 
       const client = new DingTalkStreamClient(mockConfig);
       const messageHandler = vi.fn();
-      client.on('message', messageHandler);
+      client.events.on('message', messageHandler);
 
       // Simulate WebSocket message
       const mockWs = {
@@ -321,8 +321,7 @@ describe('DingTalkStreamClient', () => {
      * @intent 验证构建正确的ACK响应
      */
     it('should build correct ACK response', () => {
-      const client = new DingTalkStreamClient(mockConfig);
-      const ack = client.buildAck('msg-123');
+      const ack = buildAck('msg-123');
 
       expect(ack).toEqual({
         code: 200,
@@ -410,7 +409,7 @@ describe('DingTalkStreamClient', () => {
 
       const client = new DingTalkStreamClient(mockConfig);
       const webhook = 'https://oapi.dingtalk.com/robot/send?access_token=xxx';
-      await client.sendText(webhook, 'Hello World');
+      await client.sender.sendText(webhook, 'Hello World');
 
       expect(global.fetch).toHaveBeenCalledWith(
         webhook,
@@ -433,7 +432,9 @@ describe('DingTalkStreamClient', () => {
      */
     it('should throw error if webhook is invalid', async () => {
       const client = new DingTalkStreamClient(mockConfig);
-      await expect(client.sendText('', 'Hello')).rejects.toThrow('sessionWebhook is required');
+      await expect(client.sender.sendText('', 'Hello')).rejects.toThrow(
+        'sessionWebhook is required'
+      );
     });
 
     /**
@@ -442,7 +443,7 @@ describe('DingTalkStreamClient', () => {
      */
     it('should throw error if content is empty', async () => {
       const client = new DingTalkStreamClient(mockConfig);
-      await expect(client.sendText('https://example.com', '')).rejects.toThrow(
+      await expect(client.sender.sendText('https://example.com', '')).rejects.toThrow(
         'content is required'
       );
     });
@@ -460,7 +461,7 @@ describe('DingTalkStreamClient', () => {
 
       const client = new DingTalkStreamClient(mockConfig);
       await expect(
-        client.sendText('https://oapi.dingtalk.com/robot/send?access_token=xxx', 'Hello')
+        client.sender.sendText('https://oapi.dingtalk.com/robot/send?access_token=xxx', 'Hello')
       ).rejects.toThrow('Failed to send message');
     });
   });
@@ -565,7 +566,7 @@ describe('DingTalkStreamClient', () => {
       vi.spyOn(WebSocket.prototype, 'close').mockImplementation(() => undefined);
       const client = new DingTalkStreamClient(mockConfig);
       const delivered = vi.fn();
-      client.on('message', delivered);
+      client.events.on('message', delivered);
       await client.connect();
 
       let disconnected = false;
@@ -630,7 +631,7 @@ describe('DingTalkStreamClient', () => {
 
       const client = new DingTalkStreamClient(mockConfig);
       const errorSpy = vi.fn();
-      client.on('error', errorSpy);
+      client.events.on('error', errorSpy);
 
       await client.connect();
 
@@ -648,8 +649,7 @@ describe('DingTalkStreamClient', () => {
     it('should handle network errors during token fetch', async () => {
       global.fetch = vi.fn().mockRejectedValue(new Error('Network error'));
 
-      const client = new DingTalkStreamClient(mockConfig);
-      await expect(client.getConnectionToken()).rejects.toThrow('Network error');
+      await expect(getConnectionToken(mockConfig)).rejects.toThrow('Network error');
     });
   });
 
@@ -660,7 +660,7 @@ describe('DingTalkStreamClient', () => {
      */
     it('should support on method for event registration', () => {
       const client = new DingTalkStreamClient(mockConfig);
-      expect(typeof client.on).toBe('function');
+      expect(typeof client.events.on).toBe('function');
     });
 
     /**
@@ -669,7 +669,7 @@ describe('DingTalkStreamClient', () => {
      */
     it('should support off method for event unregistration', () => {
       const client = new DingTalkStreamClient(mockConfig);
-      expect(typeof client.off).toBe('function');
+      expect(typeof client.events.off).toBe('function');
     });
 
     /**
@@ -681,12 +681,12 @@ describe('DingTalkStreamClient', () => {
       const handler1 = vi.fn();
       const handler2 = vi.fn();
 
-      client.on('message', handler1);
-      client.on('message', handler2);
+      client.events.on('message', handler1);
+      client.events.on('message', handler2);
 
       // Verify both handlers can be registered
-      expect(() => client.off('message', handler1)).not.toThrow();
-      expect(() => client.off('message', handler2)).not.toThrow();
+      expect(() => client.events.off('message', handler1)).not.toThrow();
+      expect(() => client.events.off('message', handler2)).not.toThrow();
     });
   });
 });

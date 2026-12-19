@@ -32,7 +32,7 @@ describe('planMemberNotifier', () => {
       .mockResolvedValueOnce({ success: true })
       .mockResolvedValueOnce({ success: false, error: 'nope' });
     const getAccessToken = vi.fn().mockResolvedValue('token');
-    const streamClient = { sendSingleChatMarkdown } as unknown as DingTalkStreamClient;
+    const streamClient = { sender: { sendSingleChatMarkdown } } as unknown as DingTalkStreamClient;
     const tokenManager = { getAccessToken } as unknown as TokenManager;
 
     const result = await planMemberNotifier.dispatchReminders(targets, 'Plan', 'plan-1', true, {
