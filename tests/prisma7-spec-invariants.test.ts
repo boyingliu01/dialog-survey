@@ -40,7 +40,7 @@ function jobRunSteps(yml: string, job: string): string[] {
 
 /**
  * @test REQ-PRISMA7-001
- * @intent AC-PRISMA7-001-01 静态契约：prisma 全家桶精确 pin 7.10.0、generator 为
+ * @intent AC-PRISMA7-001-01 静态契约：prisma 全家桶精确 pin 7.10.1、generator 为
  * prisma-client 且输出到 src/generated/prisma、生成物 .ts 已落地、tsconfig 不排除生成目录。
  * @covers AC-PRISMA7-001-01
  */
@@ -54,9 +54,9 @@ describe('prisma 7 generate contract (AC-001-01)', () => {
     };
     const dep = (name: string): string | undefined =>
       pkg.dependencies?.[name] ?? pkg.devDependencies?.[name];
-    expect(dep('prisma')).toBe('7.10.0');
-    expect(dep('@prisma/client')).toBe('7.10.0');
-    expect(dep('@prisma/adapter-pg')).toBe('7.10.0');
+    expect(dep('prisma')).toBe('7.10.1');
+    expect(dep('@prisma/client')).toBe('7.10.1');
+    expect(dep('@prisma/adapter-pg')).toBe('7.10.1');
     expect(dep('@electric-sql/pglite')).toBe('0.5.8');
     expect(dep('pglite-prisma-adapter')).toBe('0.7.2');
     // Node 22 since issue #213: the runtime tree contains a package declaring
