@@ -20,6 +20,14 @@ import { describe, expect, it } from 'vitest';
 const ROOT = process.cwd();
 const OFFICIAL_HOSTS = new Set(['registry.npmjs.org', 'registry.yarnpkg.com']);
 
+/**
+ * The ONLY non-registry host permitted: SheetJS stopped publishing patched
+ * releases to npm, so xlsx@0.20.3 (which fixes the prototype-pollution and ReDoS
+ * advisories in 0.18.5) is distributed solely from the project's own CDN.
+ * Scoped to that one package so a general mirror cannot sneak in.
+ */
+const CDN_EXCEPTIONS = new Map([['cdn.sheetjs.com', 'xlsx']]);
+
 type LockEntry = { version?: string; resolved?: string; engines?: Record<string, string> };
 type Lockfile = { lockfileVersion: number; packages: Record<string, LockEntry> };
 
@@ -42,6 +50,8 @@ describe('package-lock.json stays portable (issue #212)', () => {
       if (!entry.resolved) continue;
       const host = hostOf(entry.resolved);
       if (OFFICIAL_HOSTS.has(host)) continue;
+      const packageName = name.startsWith('node_modules/') ? name.split('/').pop() : name;
+      if (CDN_EXCEPTIONS.get(host) === packageName) continue;
       offenders.set(host, [...(offenders.get(host) ?? []), name]);
     }
 
@@ -51,6 +61,15 @@ describe('package-lock.json stays portable (issue #212)', () => {
     expect(
       [...offenders.entries()].map(([host, names]) => `${host} (${names.length} packages)`)
     ).toEqual([]);
+  });
+
+  it('allows the SheetJS CDN only for the patched xlsx package', () => {
+    const cdnEntries = entries.filter(([, entry]) =>
+      (entry.resolved ?? '').includes('cdn.sheetjs.com')
+    );
+    expect(cdnEntries).toHaveLength(1);
+    expect(cdnEntries[0]?.[0]).toBe('node_modules/xlsx');
+    expect(cdnEntries[0]?.[1].resolved).toContain('xlsx-0.20.3.tgz');
   });
 
   it('uses https for every resolved URL', () => {

@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import * as nodeFs from 'node:fs';
 import { join } from 'node:path';
 import { info, error as loggerError, warn } from '../utils/logger.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
@@ -33,6 +34,9 @@ async function loadXlsx(): Promise<XlsxModule> {
     // the named bindings are only a compatibility mirror. Prefer `default`
     // when present so both the CJS and the ESM-interop shapes work.
     xlsxModule = (loaded as { default?: XlsxModule }).default ?? loaded;
+    // SheetJS 0.20.x (distributed from their CDN since npm only has the
+    // vulnerable 0.18.5) needs the Node filesystem injected before writeFile.
+    xlsxModule.set_fs(nodeFs);
   }
   return xlsxModule;
 }
