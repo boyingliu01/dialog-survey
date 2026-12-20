@@ -99,3 +99,7 @@ c94c279 docs: record gate work and make font recovery executable (#246)
 
 发布物：https://github.com/boyingliu01/dialog-survey/releases/tag/v1.19.4
 PR：https://github.com/boyingliu01/dialog-survey/pull/252
+
+## #248 verification note
+
+Font Asset required-check enrollment confirmed by repository owner on 2026-12-20 (Settings → Branches → master rule).
