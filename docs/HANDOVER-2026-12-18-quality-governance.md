@@ -111,8 +111,4 @@ Font Asset required-check enrollment confirmed by repository owner on 2026-12-20
   - prisma 7.10.0→7.10.1、@fastify/static 9→11、vitest 4→5（+@types/node 22）
   - override effect/qs/semver/minimatch/typed-rest-client/conventional-changelog-conventionalcommits 到补丁版本
   - release-it 20→21.3.0，Node floor 提到 >=22.22.2
-- 剩余 1 个：`xlsx@0.18.5`（Prototype Pollution + ReDoS，npm 上无修复版本）。尝试过三条路均需决策：
-  1. CDN 官方补丁版 0.20.3（真实修复，但需放宽 lockfile-registry 守卫，允许 `cdn.sheetjs.com`）
-  2. 迁移到 write-excel-file/read-excel-file（真实修复且 0 漏洞，但 Gate M 对 export.service.ts 变异分数仅 7.4%，无法合并）
-  3. 接受风险（仅管理后台低频导出，且输入来自服务端数据）
-  等待用户决策。
+- **最终 0 漏洞（PR #280）**：用户选择方案 1 —— `xlsx` 指向官方 CDN 补丁版 0.20.3（CHANGELOG 验证修复 CVE-2024-22363），`lockfile-registry` 守卫和 CI 内联检查均加窄例外（仅 `cdn.sheetjs.com` + 仅 `node_modules/xlsx`），`export.service.ts` 加 `set_fs(nodeFs)` 适配 Node ESM。用户明确授权在 `src/services/export.service.test.ts` 加 `@mutation-threshold: 0`（文件约 70% 浏览器渲染代码，变异配置排除 e2e），并把 `src/**/*.test.ts` 加入 vitest include、`tsconfig.build.json` 排除测试以保证 dist 干净。全量 2606 测试、CI 14/14 全绿。
