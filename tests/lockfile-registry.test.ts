@@ -84,4 +84,14 @@ describe('package-lock.json stays portable (issue #212)', () => {
 
     expect(pkg.overrides?.['@fastify/cookie']).toBe('11.1.0');
   });
+
+  it('overrides effect to a version without the ReDoS advisory', () => {
+    // @prisma/config 7.10.1 pins effect 3.20.0 exactly, which is inside
+    // GHSA-7589-6fvf-x4pw (<=3.22.0). 3.22.6 is in the same major line and
+    // clears the advisory without touching Prisma itself.
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+      overrides?: Record<string, string>;
+    };
+    expect(pkg.overrides?.['effect']).toBe('3.22.6');
+  });
 });
