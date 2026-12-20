@@ -7,7 +7,7 @@ const maxWorkers = Math.min(4, os.cpus().length);
 
 export default defineConfig({
   test: {
-    include: ['tests/**/*.test.ts', 'tests/**/*.spec.ts'],
+    include: ['tests/**/*.test.ts', 'tests/**/*.spec.ts', 'src/**/*.test.ts'],
     exclude: ['node_modules/', 'dist/', 'coverage/'],
     globalSetup: ['tests/global-setup.ts'],
     coverage: {
