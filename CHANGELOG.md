@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.19.5](https://github.com/boyingliu01/dialog-survey/compare/v1.19.4...v1.19.5) (2026-12-20)
+
+### Bug Fixes
+
+* **gate-m:** make the pre-push mutation timeout budget explicit ([#250](https://github.com/boyingliu01/dialog-survey/issues/250)) ([#262](https://github.com/boyingliu01/dialog-survey/issues/262)) ([0df40cb](https://github.com/boyingliu01/dialog-survey/commit/0df40cba2bac44fad8b964615d0cc9f709a9f7ec))
+* **gate-tools:** resolve console-script companions beside the real script ([#266](https://github.com/boyingliu01/dialog-survey/issues/266)) ([6a27358](https://github.com/boyingliu01/dialog-survey/commit/6a27358281f01449223f17219bcf188ea1dfd3f3))
+* **scripts:** skip templates without a numbered strategy list instead of blocking the sync ([#235](https://github.com/boyingliu01/dialog-survey/issues/235)) ([#264](https://github.com/boyingliu01/dialog-survey/issues/264)) ([8e08fa6](https://github.com/boyingliu01/dialog-survey/commit/8e08fa6b45c3a9824403925848624b0d1a39dfcd))
+* **security:** re-introduce the per-request CSP nonce with a working transport ([#243](https://github.com/boyingliu01/dialog-survey/issues/243)) ([#265](https://github.com/boyingliu01/dialog-survey/issues/265)) ([29ef9c3](https://github.com/boyingliu01/dialog-survey/commit/29ef9c3a0d19593c70a850a42fa17167c8150fe7))
+
 ## [1.19.4](https://github.com/boyingliu01/dialog-survey/compare/v1.19.3...v1.19.4) (2026-12-17)
 
 ### Bug Fixes
