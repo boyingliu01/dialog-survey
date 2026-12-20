@@ -123,6 +123,44 @@ describe('ExportService', () => {
        * shipped rendering Chinese as boxes. The warning is the only signal an
        * operator gets, so assert it fires and names the file.
        */
+      it('renders interview content into the HTML passed to the browser', async () => {
+        mockPrisma.interview.findUnique.mockResolvedValue({
+          id: 'iv-html',
+          userId: 'u-html',
+          status: 'COMPLETED',
+          templateId: 'tpl-html',
+          planId: null,
+          messages: [{ role: 'assistant', content: 'hello <b>world</b>' }],
+          responses: [
+            { questionId: 'Q1', content: 'answer & more', isFollowup: true, followupDepth: 1 },
+          ],
+        });
+        mockPrisma.analysisReport.findFirst.mockResolvedValue({
+          content: 'report',
+          keyFindings: ['f1', 'f2'],
+          sentiment: 'negative',
+          recommendations: ['r1'],
+        });
+        const writeSpy = vi
+          .spyOn(
+            service as unknown as {
+              writePdfWithBrowser: (html: string, id: string, exec?: string) => Promise<string>;
+            },
+            'writePdfWithBrowser'
+          )
+          .mockResolvedValue('/tmp/fake.pdf');
+        await service.exportInterviewToPdf('iv-html');
+        expect(writeSpy).toHaveBeenCalledTimes(1);
+        const html = writeSpy.mock.calls[0]?.[0] ?? '';
+        expect(html).toContain('hello &lt;b&gt;world&lt;/b&gt;');
+        expect(html).toContain('hello');
+        expect(html).toContain('f1');
+        expect(html).toContain('f2');
+        expect(html).toContain('r1');
+        expect(html).toContain('消极');
+        writeSpy.mockRestore();
+      });
+
       it('reports at error level when the CJK font is absent from the assets dir', async () => {
         // Issue #217: a missing font does not degrade gracefully — every exported
         // PDF loses its Chinese text — so it is logged as an error, not a warning

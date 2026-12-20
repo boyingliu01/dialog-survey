@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import * as nodeFs from 'node:fs';
 import { join } from 'node:path';
 import { info, error as loggerError, warn } from '../utils/logger.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
@@ -33,6 +34,9 @@ async function loadXlsx(): Promise<XlsxModule> {
     // the named bindings are only a compatibility mirror. Prefer `default`
     // when present so both the CJS and the ESM-interop shapes work.
     xlsxModule = (loaded as { default?: XlsxModule }).default ?? loaded;
+    // SheetJS 0.20.x (distributed from their CDN since npm only has the
+    // vulnerable 0.18.5) needs the Node filesystem injected before writeFile.
+    xlsxModule.set_fs(nodeFs);
   }
   return xlsxModule;
 }
@@ -64,7 +68,7 @@ let cjkFontWarned = false;
  * operator grep for the wrong level. The LEVEL is a decision documented above; the
  * NAME should not contradict it.
  */
-function reportMissingCjkFont(fontPath: string): void {
+export function reportMissingCjkFont(fontPath: string): void {
   if (cjkFontWarned) return;
   cjkFontWarned = true;
   loggerError(
@@ -81,7 +85,7 @@ export function resetCjkFontWarningForTests(): void {
 }
 
 /** True for a non-null object, which is all the invitee entry needs to be. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
@@ -93,7 +97,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * flat (find-then-read rather than loop-and-nest) because the four levels of
  * guard were the bulk of its cognitive complexity, not its logic.
  */
-function loadInviteeInfo(inviteeData: unknown, userId: string): { name?: string; phone?: string } {
+export function loadInviteeInfo(
+  inviteeData: unknown,
+  userId: string
+): { name?: string; phone?: string } {
   if (!Array.isArray(inviteeData)) return {};
 
   const match = inviteeData.find((entry) => isRecord(entry) && entry['userId'] === userId);
@@ -130,7 +137,7 @@ const EXPORT_INTERVIEW_SELECT = {
  * edit can leave an old response pointing at a question that no longer exists, and
  * showing the raw id at least identifies it instead of leaving the cell blank.
  */
-function responseRows(
+export function responseRows(
   responses: Array<{
     questionId: string;
     content: string;
@@ -153,7 +160,7 @@ function responseRows(
  * Findings and recommendations get one row EACH rather than a joined cell, so the
  * sheet stays filterable and a long list does not overflow a single cell.
  */
-function summaryRows(report: ExportReportSummary): Record<string, string>[] {
+export function summaryRows(report: ExportReportSummary): Record<string, string>[] {
   const rows: Record<string, string>[] = [{ 字段: '情感分析', 值: report.sentiment ?? '' }];
   for (const [field, values] of [
     ['关键发现', report.keyFindings],
