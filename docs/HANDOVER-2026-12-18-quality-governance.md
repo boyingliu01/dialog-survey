@@ -103,3 +103,16 @@ PR：https://github.com/boyingliu01/dialog-survey/pull/252
 ## #248 verification note
 
 Font Asset required-check enrollment confirmed by repository owner on 2026-12-20 (Settings → Branches → master rule).
+
+
+## npm audit 治理（2026-12-20）
+
+- 26 → **1**（critical 0、moderate 0、high 1），经 PR #277/#278/#279:
+  - prisma 7.10.0→7.10.1、@fastify/static 9→11、vitest 4→5（+@types/node 22）
+  - override effect/qs/semver/minimatch/typed-rest-client/conventional-changelog-conventionalcommits 到补丁版本
+  - release-it 20→21.3.0，Node floor 提到 >=22.22.2
+- 剩余 1 个：`xlsx@0.18.5`（Prototype Pollution + ReDoS，npm 上无修复版本）。尝试过三条路均需决策：
+  1. CDN 官方补丁版 0.20.3（真实修复，但需放宽 lockfile-registry 守卫，允许 `cdn.sheetjs.com`）
+  2. 迁移到 write-excel-file/read-excel-file（真实修复且 0 漏洞，但 Gate M 对 export.service.ts 变异分数仅 7.4%，无法合并）
+  3. 接受风险（仅管理后台低频导出，且输入来自服务端数据）
+  等待用户决策。
