@@ -907,6 +907,10 @@ jobs:
           node - <<'NODE'
           const { readFileSync } = require('node:fs');
           const OFFICIAL = new Set(['registry.npmjs.org', 'registry.yarnpkg.com']);
+          // SheetJS stopped publishing patched releases to npm; xlsx 0.20.3
+          // (fixes CVE-2024-22363) is only on their official CDN. Scoped to
+          // that one package so a general mirror cannot sneak in.
+          const CDN_EXCEPTIONS = new Map([['cdn.sheetjs.com', 'node_modules/xlsx']]);
           const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
 
           const byHost = new Map();
@@ -919,6 +923,7 @@ jobs:
             }
             const host = new URL(entry.resolved).host;
             if (OFFICIAL.has(host)) continue;
+            if (CDN_EXCEPTIONS.get(host) === name) continue;
             const list = byHost.get(host) ?? [];
             list.push(name);
             byHost.set(host, list);
