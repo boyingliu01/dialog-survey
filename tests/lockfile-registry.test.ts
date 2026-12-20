@@ -104,4 +104,16 @@ describe('package-lock.json stays portable (issue #212)', () => {
     expect(pkg.overrides?.['minimatch']).toBe('11.0.19');
     expect(pkg.overrides?.['typed-rest-client']).toBe('3.1.3');
   });
+
+  it('overrides the changelog preset to the writer-compatible patch', () => {
+    // conventional-changelog-conventionalcommits 10.4.2 exports string
+    // templates, but conventional-changelog-writer 9.3.0 expects functions;
+    // 10.4.0 (the version plugin 12 declares) exports functions. The lockfile
+    // must also carry conventional-commits-parser@7.1.6 or `npm ci` in CI
+    // fails with "Missing: ... from lock file".
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+      overrides?: Record<string, string>;
+    };
+    expect(pkg.overrides?.['conventional-changelog-conventionalcommits']).toBe('10.4.0');
+  });
 });

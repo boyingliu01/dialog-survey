@@ -63,7 +63,7 @@ describe('prisma 7 generate contract (AC-001-01)', () => {
     // engines.node >= 22 (cookie@2 via @fastify/cookie), so the image, the
     // manifest and .nvmrc are aligned on 22.  owns the full three-way agreement; this assertion only pins the
     // manifest value the Prisma 7 spike was validated against.
-    expect(pkg.engines?.['node']).toBe('>=22.0.0');
+    expect(pkg.engines?.['node']).toBe('>=22.22.2');
     expect(pkg.scripts?.['prisma:generate']).toBe('prisma generate');
   });
 

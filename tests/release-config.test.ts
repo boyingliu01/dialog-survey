@@ -171,11 +171,10 @@ describe('.release-it.json (AC-5 / AC-6 / AC-7, design §4.2)', () => {
       const floor = /(\d+)\.(\d+)/.exec(`${pkg.engines?.node ?? ''}>=`);
       expect(floor).not.toBeNull();
 
-      // Measured: release-it 21.x and the changelog plugin 12.x require
-      // Node >=22.22, which would break this repo's >=20.19 floor and .nvmrc.
-      // The declared ranges must therefore stay on the 20.x line.
-      expect(pkg.devDependencies['release-it']).toMatch(/\^20\./);
-      expect(pkg.devDependencies['@release-it/conventional-changelog']).toMatch(/\^11\./);
+      // release-it 21.x and the changelog plugin 12.x require Node >=22.22.2;
+      // the repo floor was raised to match, so the newer line is now allowed.
+      expect(pkg.devDependencies['release-it']).toMatch(/\^21\./);
+      expect(pkg.devDependencies['@release-it/conventional-changelog']).toMatch(/\^12\./);
     });
   });
 
