@@ -41,7 +41,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: true
 
@@ -122,7 +122,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The CJK font is a Git LFS object (issue #217). Without this the
           # checkout contains a 133-byte pointer and the image/tests work on a
@@ -158,7 +158,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The CJK font is a Git LFS object (issue #217). Without this the
           # checkout contains a 133-byte pointer and the image/tests work on a
@@ -259,7 +259,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The CJK font is a Git LFS object (issue #217). Without this the
           # checkout contains a 133-byte pointer and the image/tests work on a
@@ -317,7 +317,7 @@ jobs:
       PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
       BACKUP_DIR: /tmp/drill-backups
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install PostgreSQL client matching server major
         # The client major MUST match the `postgres:16-alpine` service above: a
@@ -406,7 +406,7 @@ jobs:
     # commits / ~19 MB on top of npm ci and the existing scanners.
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -489,7 +489,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The CJK font is a Git LFS object (issue #217). Without this the
           # checkout contains a 133-byte pointer and the image/tests work on a
@@ -577,7 +577,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The CJK font is a Git LFS object (issue #217). Without this the
           # checkout contains a 133-byte pointer and the image/tests work on a
@@ -621,7 +621,7 @@ jobs:
     timeout-minutes: 30
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Full history so merge-base with the PR base is resolvable.
           fetch-depth: 0
@@ -666,7 +666,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The CJK font is a Git LFS object (issue #217). Without this the
           # checkout contains a 133-byte pointer and the image/tests work on a
@@ -732,7 +732,7 @@ jobs:
     steps:
       # fetch-depth: 0 — without full history `origin/<base>` does not exist and
       # the range check would silently lint nothing (§5.1).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -800,7 +800,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The CJK font is a Git LFS object (issue #217). Without this the
           # checkout contains a 133-byte pointer and the image/tests work on a
@@ -889,7 +889,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
