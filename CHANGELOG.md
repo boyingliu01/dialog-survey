@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.20.0](https://github.com/boyingliu01/dialog-survey/compare/v1.19.5...v1.20.0) (2026-12-22)
+
+### Features
+
+* **interview:** web search, model fallback and interview experience fixes ([75fdca5](https://github.com/boyingliu01/dialog-survey/commit/75fdca50e8258143b7b7ee796dc01a11591d827f))
+
 ## [1.19.5](https://github.com/boyingliu01/dialog-survey/compare/v1.19.4...v1.19.5) (2026-12-20)
 
 ### Bug Fixes
