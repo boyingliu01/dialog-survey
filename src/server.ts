@@ -426,6 +426,16 @@ export function shouldResendOnStartup(iv: StalledInterview): boolean {
   return true;
 }
 
+/**
+ * A resend arrives through the work-notification channel, where it is
+ * indistinguishable from a fresh bot turn unless it says so. Mark it as a
+ * recovery reminder and quote the original, so the interviewee knows the
+ * interview restarted and can answer that last question (issue #234).
+ */
+export function buildRestartReminder(lastMessage: string): string {
+  return `【访谈已重启】上次最后一条消息是：\n${lastMessage}\n\n如果您还没回答，请直接回复这条消息继续访谈；如果已经回答过，忽略即可。`;
+}
+
 export function resendLastAssistantMessage(
   sender: DingTalkMessageSender,
   iv: StalledInterview
@@ -441,7 +451,7 @@ export function resendLastAssistantMessage(
     // without it, a report of "still re-sending" cannot be triaged.
     deliveryKnownFailed: lastMsg.delivered === false,
   });
-  sender.sendTextMessage([iv.userId], lastMsg.content).catch((e: unknown) => {
+  sender.sendTextMessage([iv.userId], buildRestartReminder(lastMsg.content)).catch((e: unknown) => {
     error('Failed to resend on startup', {
       interviewId: iv.id,
       error: e instanceof Error ? e.message : String(e),

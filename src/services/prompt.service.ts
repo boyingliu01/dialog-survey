@@ -104,6 +104,7 @@ const TEMPLATES: Record<string, PromptTemplate> = {
 **已追问次数**: {{followupCount}}/{{maxFollowups}}
 **用户回答**: {{userAnswer}}
 {{nextQuestionFlag}}
+{{answerDepthHint}}
 
 ---
 
@@ -175,6 +176,7 @@ const TEMPLATES: Record<string, PromptTemplate> = {
       'maxFollowups',
       'userAnswer',
       'userName',
+      'answerDepthHint',
       'lastQuestionFlag',
       'nextQuestionFlag',
     ],

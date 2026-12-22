@@ -1,6 +1,6 @@
-import { error, info } from '../../utils/logger.js';
+import { error, info, warn } from '../../utils/logger.js';
 import { RetryError } from '../../utils/retry.js';
-import type { LLMOptions, LLMRequest, LLMResponse, LLMService } from './base.js';
+import type { LLMOptions, LLMRequest, LLMResponse, LLMService, LLMToolCall } from './base.js';
 
 /** Factory seam for `OpenAICompatibleLLM.fromEnv`, kept outside the class body. */
 export type OpenAICompatibleLLMFactory = (options: LLMOptions) => OpenAICompatibleLLM;
@@ -48,6 +48,7 @@ function payloadOf(request: LLMRequest, defaultModel: string): Record<string, un
     messages: request.messages,
     temperature: request.temperature ?? 0.7,
     max_tokens: request.max_tokens ?? 2000,
+    ...(request.tools?.length ? { tools: request.tools } : {}),
   };
 }
 
@@ -119,6 +120,7 @@ export class OpenAICompatibleLLM implements LLMService {
   private apiKey: string;
   private baseUrl: string;
   private model: string;
+  private fallbackModels: string[];
 
   constructor(options: LLMOptions) {
     this.apiKey = options.apiKey;
@@ -126,12 +128,14 @@ export class OpenAICompatibleLLM implements LLMService {
       normalizeLlmBaseUrl(options.baseUrl) ||
       'https://ark.cn-beijing.volces.com/api/coding/v1/chat/completions';
     this.model = options.model || DEFAULT_MODEL;
+    this.fallbackModels = options.fallbackModels ?? [];
   }
 
   /** Post the chat request, converting non-2xx into a `RetryError`. */
   private async postChatCompletion(
     request: LLMRequest,
-    signal: AbortSignal
+    signal: AbortSignal,
+    model: string
   ): Promise<{
     choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
     usage?: { prompt_tokens?: number; completion_tokens?: number };
@@ -142,59 +146,82 @@ export class OpenAICompatibleLLM implements LLMService {
         Authorization: `Bearer ${this.apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(payloadOf(request, this.model)),
+      body: JSON.stringify(payloadOf(request, model)),
       signal,
     });
 
     if (!response.ok) throw await apiError(response);
 
     return (await response.json()) as {
-      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+      choices?: Array<{
+        message?: { content?: string; tool_calls?: LLMToolCall[] };
+        finish_reason?: string;
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
   }
 
   async chat(request: LLMRequest): Promise<LLMResponse> {
-    const model = request.model || this.model;
     const timeoutMs = Number.parseInt(process.env['LLM_TIMEOUT'] || '120000', 10);
+    const models = [request.model || this.model, ...this.fallbackModels];
 
-    info('LLM request', {
-      model,
-      messageCount: request.messages.length,
-      timeoutMs,
-    });
+    let lastError: unknown;
+    for (let i = 0; i < models.length; i++) {
+      const model = models[i] ?? this.model;
+      info('LLM request', {
+        model,
+        attempt: i + 1,
+        totalModels: models.length,
+        messageCount: request.messages.length,
+        timeoutMs,
+      });
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-    try {
-      const data = await this.postChatCompletion(request, controller.signal);
-      clearTimeout(timeoutId);
-      return this.toResponse(data);
-    } catch (e) {
-      clearTimeout(timeoutId);
-      throw asTimeoutOrRethrow(e, timeoutMs, model);
+      try {
+        const data = await this.postChatCompletion(request, controller.signal, model);
+        clearTimeout(timeoutId);
+        return this.toResponse(data);
+      } catch (e) {
+        clearTimeout(timeoutId);
+        lastError = asTimeoutOrRethrow(e, timeoutMs, model);
+        if (i < models.length - 1) {
+          warn('LLM model failed, trying fallback', {
+            failedModel: model,
+            nextModel: models[i + 1],
+            error: lastError instanceof Error ? lastError.message : String(lastError),
+          });
+        }
+      }
     }
+    throw lastError;
   }
 
   /** Map a successful completion payload onto the public `LLMResponse` shape. */
   private toResponse(data: {
-    choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+    choices?: Array<{
+      message?: { content?: string; tool_calls?: LLMToolCall[] };
+      finish_reason?: string;
+    }>;
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   }): LLMResponse {
     const choice = data.choices?.[0];
     const content = choice?.message?.content || '';
     const finishReason = choice?.finish_reason || 'stop';
+    const toolCalls = choice?.message?.tool_calls;
 
     info('LLM response', {
       contentLength: content.length,
       finishReason,
+      toolCalls: toolCalls?.length ?? 0,
       usage: data.usage,
     });
 
     return {
       content,
       finishReason,
+      ...(toolCalls?.length ? { toolCalls } : {}),
       usage: {
         promptTokens: data.usage?.prompt_tokens || 0,
         completionTokens: data.usage?.completion_tokens || 0,
@@ -228,6 +255,10 @@ export class OpenAICompatibleLLM implements LLMService {
       apiKey,
       baseUrl,
       model: firstEnv(MODEL_VARS, DEFAULT_MODEL),
+      fallbackModels: (process.env['LLM_FALLBACK_MODELS'] || '')
+        .split(',')
+        .map((m) => m.trim())
+        .filter(Boolean),
     });
   }
 }

@@ -420,3 +420,56 @@ describe('LLM error classification', () => {
     }
   });
 });
+
+describe('tool calling support', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it('sends tools in the payload and parses tool_calls from the response', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              content: '',
+              tool_calls: [
+                {
+                  id: 'call-1',
+                  type: 'function',
+                  function: { name: 'web_search', arguments: '{"query":"xp-gate"}' },
+                },
+              ],
+            },
+          },
+        ],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      }),
+    } as Response);
+
+    const llm = new OpenAICompatibleLLM({
+      apiKey: 'k',
+      baseUrl: 'https://test.api.com/v1/chat/completions',
+      model: 'm',
+    });
+    const tools = [
+      {
+        type: 'function' as const,
+        function: { name: 'web_search', description: 'lookup', parameters: {} },
+      },
+    ];
+    const response = await llm.chat({
+      messages: [{ role: 'user', content: 'look up xp-gate' }],
+      tools,
+    });
+
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(body.tools).toEqual(tools);
+    expect(response.toolCalls).toHaveLength(1);
+    expect(response.toolCalls?.[0]?.function.name).toBe('web_search');
+    expect(response.finishReason).toBe('tool_calls');
+  });
+});

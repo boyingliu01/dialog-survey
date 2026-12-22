@@ -400,8 +400,9 @@ describe('#203 the prompt itself demands continuity and forbids invention', () =
 
     await generateSmartResponse(state(), '我平时主要靠番茄钟', '问题一？', '问题二？');
 
-    const sent = (mockChat.mock.calls[0]?.[0] as { messages: Array<{ content: string }> })
-      .messages[0]?.content;
+    const sent = (
+      mockChat.mock.calls[0]?.[0] as { messages: Array<{ role: string; content: string }> }
+    ).messages.find((m) => m.role === 'user')?.content;
     expect(sent).toContain('承接');
     expect(sent).toContain('【下一问题】');
     // The rule must be stated in terms the model can act on: point at the

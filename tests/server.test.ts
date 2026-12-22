@@ -455,10 +455,14 @@ describe('resendLastAssistantMessage', () => {
   const iv = (messages: Array<{ role: string; content: string; delivered?: boolean | null }>) =>
     ({ id: 'iv1', userId: 'u1', messages }) as never;
 
-  it('sends the last assistant message through the sender', async () => {
+  it('sends the last assistant message through the sender, marked as a restart reminder', async () => {
     const sender = { sendTextMessage: vi.fn().mockResolvedValue({ successCount: 1, errors: [] }) };
     resendLastAssistantMessage(sender as never, iv([{ role: 'assistant', content: 'hi' }]));
-    expect(sender.sendTextMessage).toHaveBeenCalledWith(['u1'], 'hi');
+    expect(sender.sendTextMessage).toHaveBeenCalledWith(
+      ['u1'],
+      expect.stringContaining('访谈已重启')
+    );
+    expect(sender.sendTextMessage.mock.calls[0]?.[1]).toContain('hi');
   });
 
   it('does not send when the last message is from the user', () => {

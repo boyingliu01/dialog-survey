@@ -89,6 +89,7 @@ describe('collaborator factory injection (solid.dip)', () => {
       apiKey: 'llm-key', // pragma: allowlist secret
       baseUrl: 'https://ark.cn-beijing.volces.com/api/coding/v1/chat/completions',
       model: 'deepseek-v3.2',
+      fallbackModels: [],
     });
   });
 

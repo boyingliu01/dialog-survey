@@ -64,11 +64,15 @@ function reply(payload: Record<string, unknown>): void {
   mockChat.mockResolvedValue({ content: JSON.stringify(payload) });
 }
 
-/** The prompt text actually handed to the model. */
+/** The prompt text actually handed to the model (the user turn, after the system instruction). */
 function sentPrompt(): string {
   const call = mockChat.mock.calls[0];
-  const messages = (call?.[0] as { messages: Array<{ content: string }> }).messages;
-  return messages[0]?.content ?? '';
+  const messages = (
+    call?.[0] as {
+      messages: Array<{ role: string; content: string }>;
+    }
+  ).messages;
+  return messages.find((m) => m.role === 'user')?.content ?? '';
 }
 
 describe('follow-up prompt construction', () => {

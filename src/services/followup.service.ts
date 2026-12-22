@@ -1,5 +1,7 @@
 import type { InterviewState } from '../core/types/index.js';
+import type { LLMMessage, LLMToolDefinition } from '../integrations/llm/base.js';
 import { OpenAICompatibleLLM } from '../integrations/llm/openai-compatible.js';
+import { formatSearchResults, webSearch } from '../integrations/web-search.js';
 import { info, warn } from '../utils/logger.js';
 import { withRetry } from '../utils/retry.js';
 import { promptService } from './prompt.service.js';
@@ -267,11 +269,103 @@ function structuredFrom(parsed: unknown): StructuredResponse | null {
 }
 
 export function parseLLMResponse(rawContent: string): StructuredResponse | null {
+  const stripped = stripCodeFence(rawContent);
   try {
-    return structuredFrom(JSON.parse(stripCodeFence(rawContent)));
+    const parsed = structuredFrom(JSON.parse(stripped));
+    if (parsed) return parsed;
+  } catch {
+    // fall through to the repaired attempt below
+  }
+  try {
+    return structuredFrom(JSON.parse(escapeUnquotedStringQuotes(stripped)));
   } catch {
     return null;
   }
+}
+
+/**
+ * Escape ASCII quotes that a model left unescaped inside a JSON string value.
+ *
+ * Models frequently emit a reply like `从"被推着学"到"自己主动学"` — the
+ * guillemets are fine, but raw `"` chars inside a string make `JSON.parse`
+ * throw. A quote is a value's closing quote only when the next non-space
+ * character is a JSON structural delimiter; otherwise it belongs to the text
+ * and must be escaped. Repairing instead of rejecting keeps the real reply
+ * (and its routing action) intact, so the custom-prompt path neither echoes
+ * the private thinking envelope nor degrades to the canned fallback.
+ */
+function escapeUnquotedStringQuotes(raw: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i] ?? '';
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        out += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        let j = i + 1;
+        while (j < raw.length && /\s/.test(raw[j] ?? '')) j++;
+        const next = raw[j];
+        const closes =
+          j >= raw.length || next === '}' || next === ',' || next === ':' || next === ']';
+        out += closes ? '"' : '\\"';
+        inString = !closes;
+        continue;
+      }
+      out += ch;
+    } else {
+      out += ch;
+      if (ch === '"') inString = true;
+    }
+  }
+  return out;
+}
+
+/** True when raw text is a structured-reply envelope, not a plain-text answer. */
+function isStructuredEnvelope(raw: string): boolean {
+  return /"(?:thinking|strategy|action|response)"\s*:/.test(raw);
+}
+
+/**
+ * Best-effort recovery of just the `response` value from a JSON-shaped reply
+ * that could not be repaired into a full object. Returns undefined when the
+ * field is absent or its closing quote cannot be identified.
+ */
+function extractResponseValue(raw: string): string | undefined {
+  const match = /"response"\s*:\s*"/.exec(raw);
+  if (!match) return undefined;
+  const start = match.index + match[0].length;
+  for (let i = raw.length - 1; i > start; i--) {
+    if (raw[i] !== '"') continue;
+    const rest = raw.slice(i + 1).trim();
+    if (rest === '' || rest.startsWith('}') || rest.startsWith(',')) {
+      return raw.slice(start, i).replace(/\\"/g, '"').replace(/\\n/g, '\n');
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Fallback for a custom template whose reply could not be parsed at all.
+ *
+ * Plain text is a legitimate answer for templates that ask for prose, so it
+ * is returned unchanged. A structured envelope is different: echoing it would
+ * expose the model's private `thinking`/`strategy` fields to the interviewee.
+ * Recover just the `response` value when possible; otherwise use the neutral
+ * fallback rather than leaking the envelope.
+ */
+function customResponseFallback(raw: string): string {
+  if (!isStructuredEnvelope(raw)) return raw;
+  return extractResponseValue(raw) ?? FALLBACK_RESPONSE;
 }
 
 /** The neutral "move on" result used whenever the LLM answer is unusable. */
@@ -323,8 +417,41 @@ interface PromptVars {
   maxFollowups: string;
   userAnswer: string;
   userName: string;
+  answerDepthHint: string;
   lastQuestionFlag: string;
   nextQuestionFlag: string;
+}
+
+/**
+ * Below this length a reply is usually a headline with no scene behind it.
+ * The measured case: "因为喜欢唱歌，我参加了合唱团。" (14 chars) was treated as
+ * complete and the bot moved on, when a human would ask one concrete follow-up.
+ */
+const SHORT_ANSWER_CHARS = 40;
+
+/**
+ * Deterministic nudge for a short, still-open answer.
+ *
+ * The FOLLOWUP/NEXT choice is made by the model, and a soft "dig deeper" line in
+ * the prompt is not enough on short answers — the model reads a short but concrete
+ * answer as complete and advances. This is a code-level signal, injected only when
+ * there is room to follow up: not the last question, budget remaining, and the
+ * answer too short to be a real account. It never forces the action; the model
+ * still decides, but now the "a normal person would ask one more thing" case is
+ * represented in the prompt rather than left to chance.
+ */
+export function answerDepthHint(
+  userAnswer: string,
+  isLastQuestion: boolean | undefined,
+  budget: { followupCount: number; maxFollowups: number }
+): string {
+  if (isLastQuestion) return '';
+  if (budget.followupCount >= budget.maxFollowups) return '';
+  if (Array.from(userAnswer.trim()).length >= SHORT_ANSWER_CHARS) return '';
+  return (
+    '\n【回答偏简短】：受访者回答较短，通常还有具体场景、细节或感受可以展开。' +
+    '除非用户明确表示跳过或结束，否则优先考虑 FOLLOWUP，围绕刚才回答里最具体的一个点追问一句。\n'
+  );
 }
 
 /**
@@ -410,6 +537,7 @@ function buildPromptVars(
     maxFollowups: String(state.maxFollowups),
     userAnswer,
     userName: state.userName || '受访者',
+    answerDepthHint: answerDepthHint(userAnswer, isLastQuestion, state),
     lastQuestionFlag: lastQuestionFlag(isLastQuestion),
     nextQuestionFlag: nextQuestionFlag(isLastQuestion, nextQuestion),
   };
@@ -428,6 +556,7 @@ function renderCustomPrompt(template: string, vars: PromptVars): string {
     maxFollowups: vars.maxFollowups,
     userAnswer: escapePlaceholders(vars.userAnswer),
     userName: escapePlaceholders(vars.userName),
+    answerDepthHint: vars.answerDepthHint,
     questionProgress: vars.questionProgress,
     lastQuestionFlag: vars.lastQuestionFlag,
     nextQuestionFlag: vars.nextQuestionFlag,
@@ -440,7 +569,53 @@ function renderCustomPrompt(template: string, vars: PromptVars): string {
 }
 
 /**
- * Call the LLM once and return both the raw text and the parsed payload.
+ * System instruction that lets the host look things up instead of going blank.
+ *
+ * Measured on a real interview: the interviewee said "我把它们都固化在 xp-gate
+ * 中了" and the host replied "我确实还没有深入了解过", which the interviewee
+ * called 尬聊. The proxy model supports tool calling; it reliably emits a
+ * `web_search` call when told that unfamiliar terms must be looked up first.
+ */
+const WEB_SEARCH_SYSTEM =
+  '你是访谈主持人。受访者提到你不了解的工具、产品、术语或缩写时，' +
+  '必须先调用 web_search 工具联网查询，再基于查询结果继续访谈。' +
+  '绝不假装了解，也不要因为不了解就跳过或敷衍。';
+
+/**
+ * The directive must ALSO land at the very end of the user turn.
+ *
+ * Measured on the real interview: with only the system message, the model read
+ * the template's "只输出一个 JSON 对象" + "这是最后一个问题，写告别语" lines
+ * LAST and produced a closing reply instead of calling the tool. Appending this
+ * line after the rendered template makes the model emit the tool call reliably
+ * (verified on local-deepseek-flash and local-qwen3.8-27b).
+ */
+const WEB_SEARCH_TAIL =
+  '\n\n【重要】如果受访者这句话里提到了你不确定或不了解的工具、产品、术语、缩写或公开事实，' +
+  '必须先调用 web_search 工具搜索核实，拿到结果后再输出最终的 JSON 回复。' +
+  '不要跳过这一步，也不要假装了解。';
+
+/** The single tool we expose: a best-effort web lookup via Bing RSS. */
+const WEB_SEARCH_TOOL: LLMToolDefinition = {
+  type: 'function',
+  function: {
+    name: 'web_search',
+    description:
+      '联网搜索信息。当受访者提到你不了解的工具、术语、产品或缩写，' + '或需要核实公开事实时使用。',
+    parameters: {
+      type: 'object',
+      properties: { query: { type: 'string', description: '搜索关键词' } },
+      required: ['query'],
+    },
+  },
+};
+
+/** Bound the tool round-trips so a stubborn model cannot stall a turn. */
+const MAX_TOOL_ROUNDS = 3;
+
+/**
+ * Call the LLM, executing any `web_search` tool calls it makes and feeding the
+ * results back before returning the final text.
  *
  * The raw text comes back even when parsing fails because the custom-prompt path
  * falls back to it: that template asked for the model's own words, so an answer
@@ -450,10 +625,43 @@ async function callAndParse(
   llm: OpenAICompatibleLLM,
   prompt: string
 ): Promise<{ raw: string; parsed: StructuredResponse | null }> {
-  const response = await withRetry(() =>
-    llm.chat({ messages: [{ role: 'user', content: prompt }] })
-  );
-  return { raw: response.content, parsed: parseLLMResponse(response.content) };
+  const messages: LLMMessage[] = [
+    { role: 'system', content: WEB_SEARCH_SYSTEM },
+    { role: 'user', content: prompt + WEB_SEARCH_TAIL },
+  ];
+  let raw = '';
+  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+    const response = await withRetry(() => llm.chat({ messages, tools: [WEB_SEARCH_TOOL] }));
+    const calls = response.toolCalls?.filter((c) => c.function.name === 'web_search') ?? [];
+    if (calls.length === 0 || round === MAX_TOOL_ROUNDS) {
+      raw = response.content;
+      break;
+    }
+
+    // The model asked for lookups: record its request, then answer each call with
+    // the real search result so the next turn can speak from knowledge, not guess.
+    messages.push({
+      role: 'assistant',
+      content: response.content,
+      tool_calls: calls,
+    });
+    for (const call of calls) {
+      let query = '';
+      try {
+        query = (JSON.parse(call.function.arguments) as { query?: string }).query ?? '';
+      } catch {
+        query = '';
+      }
+      info('Web search tool call', { query, callId: call.id });
+      const results = await webSearch(query);
+      messages.push({
+        role: 'tool',
+        tool_call_id: call.id,
+        content: formatSearchResults(results),
+      });
+    }
+  }
+  return { raw, parsed: parseLLMResponse(raw) };
 }
 
 /**
@@ -535,7 +743,7 @@ async function withCustomPrompt(
     return await chatAndInterpret(
       llm,
       renderCustomPrompt(customPrompt, vars),
-      (raw) => raw,
+      customResponseFallback,
       state,
       nextQuestion,
       () => warn('Failed to parse custom prompt result as JSON, using raw text')

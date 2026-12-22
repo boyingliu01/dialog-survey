@@ -30,8 +30,10 @@ COPY . .
 COPY scripts/verify-font-asset.mjs ./scripts/verify-font-asset.mjs
 RUN node scripts/verify-font-asset.mjs assets/fonts/NotoSansCJKsc-Regular.otf
 
-# Generate Prisma client
-RUN npx prisma generate
+# Generate Prisma client. The default binaries.prisma.sh endpoint intermittently
+# fails TLS from this build environment. The generated TS client is committed in
+# the build context (src/generated/prisma), so only regenerate when it is absent.
+RUN if [ ! -f src/generated/prisma/client.ts ]; then npx prisma generate; fi
 
 # Build TypeScript
 RUN npm run build
@@ -79,6 +81,7 @@ RUN mkdir -p /app/reports && chown -R nodejs:nodejs /app/reports /app/assets
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/scripts/migrate-deploy.mjs ./scripts/migrate-deploy.mjs
 COPY --from=builder /app/scripts/verify-font-asset.mjs ./scripts/verify-font-asset.mjs
+COPY --from=builder /app/scripts/lib/font-slug.mjs ./scripts/lib/font-slug.mjs
 # Data-migration tool for stored Template prompts (#229/#233). The prompts live
 # per row and OVERRIDE `prompt.service.ts`, so a code fix alone never reaches a
 # deployment that has templates — this has to be runnable inside the container,

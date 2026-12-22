@@ -72,10 +72,12 @@ describe('Branch Coverage: followup.service.ts', () => {
       expect(result?.response).toBe('test');
     });
 
-    it('should handle JSON with unescaped quotes', () => {
+    it('should recover JSON with unescaped quotes instead of rejecting it', () => {
       const badJson = `{"response":"This has "quotes" in it", "action":"STAY"}`;
       const result = parseLLMResponse(badJson);
-      expect(result).toBeNull();
+      expect(result).not.toBeNull();
+      expect(result?.response).toBe('This has "quotes" in it');
+      expect(result?.action).toBe('NEXT');
     });
 
     it('should return null when response field is missing', () => {
