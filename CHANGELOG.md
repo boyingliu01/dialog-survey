@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.21.0](https://github.com/boyingliu01/dialog-survey/compare/v1.20.0...v1.21.0) (2026-12-22)
+
+### Features
+
+* **interview:** add 报名 keyword to collect judge userids via DingTalk ([e9a5e2b](https://github.com/boyingliu01/dialog-survey/commit/e9a5e2b2d3cbab46bde7c8672dc47e92ff0995d1))
+
 ## [1.20.0](https://github.com/boyingliu01/dialog-survey/compare/v1.19.5...v1.20.0) (2026-12-22)
 
 ### Features
