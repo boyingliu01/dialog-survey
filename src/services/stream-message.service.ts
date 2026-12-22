@@ -20,6 +20,7 @@ import {
   parseStreamMessage,
   sendReply as sendReplyUnsafe,
 } from '../utils/stream-message-utils.js';
+import { appendRegistration, handleRegistration } from './registration.js';
 import { type TurnGateDeps, streamTurnGatekeeper } from './stream-turn-gatekeeper.js';
 export type {
   StreamMessage,
@@ -376,6 +377,15 @@ export class StreamMessageService {
     retryCount: number,
     prisma?: PrismaClient
   ): Promise<{ success: boolean; response?: string; error?: string }> {
+    // A judge sending the registration keyword is recorded (userId) and acknowledged
+    // without opening an interview, so registration cannot be mistaken for an answer.
+    const registered = await handleRegistration(parsed, {
+      append: appendRegistration,
+      finishWithReply: (webhook, response, interviewId) =>
+        this.finishWithReply(webhook, response, interviewId),
+    });
+    if (registered) return registered;
+
     const opened = await this.openTurnState(parsed, prisma);
     if ('refusal' in opened) return opened.refusal;
     const { state, wasPending } = opened;
