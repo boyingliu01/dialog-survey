@@ -118,6 +118,14 @@ function makeFixture(options: { version?: string; agentsHeader?: string | null }
       ? '# Fixture\n\n> No version token in this header.\n'
       : `# Fixture\n\n> Updated: 2026-10-03 (v${options.agentsHeader ?? version}). Sprint note.\n`;
   writeFileSync(join(clone, 'AGENTS.md'), header);
+  writeFileSync(
+    join(clone, 'README.md'),
+    `[![Version](https://img.shields.io/badge/version-${version}-blue)]()\n`
+  );
+  writeFileSync(
+    join(clone, 'README.zh-CN.md'),
+    `[![Version](https://img.shields.io/badge/version-${version}-blue)]()\n`
+  );
 
   execFileSync('git', ['add', '-A'], { cwd: clone });
   execFileSync('git', ['commit', '--quiet', '--no-verify', '-m', 'chore: seed'], { cwd: clone });
@@ -442,6 +450,35 @@ describe.skipIf(!capable)(
       const { output } = fixture.run();
 
       expect(output).not.toMatch(/README(\.zh-CN)?\.md badge/);
+    });
+
+    it('fails precheck when a README file is missing', () => {
+      const fixture = makeFixture({ version: '1.10.0' });
+      rmSync(join(fixture.dir, 'README.md'));
+
+      const { status, output } = fixture.run();
+
+      expect(status).not.toBe(0);
+      expect(output).toMatch(/README\.md is missing/);
+    });
+
+    it('fails postcheck when a README file is missing', () => {
+      const fixture = makeFixture({ version: '1.10.0' });
+      rmSync(join(fixture.dir, 'README.zh-CN.md'));
+      writeFileSync(join(fixture.dir, 'CHANGELOG.md'), '# Changelog\n\n## 1.10.0\n');
+      const before = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: fixture.dir,
+        encoding: 'utf8',
+      }).trim();
+      execFileSync('git', ['add', '-A'], { cwd: fixture.dir });
+      execFileSync('git', ['commit', '--quiet', '--no-verify', '-m', 'chore(release): v1.10.0'], {
+        cwd: fixture.dir,
+      });
+
+      const { status, output } = runVerify(fixture, { headBefore: before });
+
+      expect(status).not.toBe(0);
+      expect(output).toMatch(/README\.zh-CN\.md is missing/);
     });
 
     it('fails postcheck when a README badge does not match VERSION', () => {

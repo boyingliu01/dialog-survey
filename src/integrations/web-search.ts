@@ -64,13 +64,167 @@ function stripTags(text: string): string {
   return text.replace(/<[^>]*>/g, '').trim();
 }
 
+const TAG_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_.:-]*$/;
+
+interface OpenToken {
+  kind: 'open';
+  name: string;
+  next: number;
+  selfClosing: boolean;
+}
+
+interface CloseToken {
+  kind: 'close';
+  name: string;
+  next: number;
+}
+
+interface TextToken {
+  kind: 'text';
+  next: number;
+}
+
+type MarkupToken = OpenToken | CloseToken | TextToken;
+
+interface RssState {
+  rootSeen: boolean;
+  channelSeen: boolean;
+  itemOpen: boolean;
+}
+
+/** Remove an optional leading BOM and XML declaration; null means malformed. */
+function stripXmlDeclaration(xml: string): string | null {
+  const source = xml.startsWith('\uFEFF') ? xml.slice(1) : xml;
+  if (!source.startsWith('<?xml')) return source;
+  const end = source.indexOf('?>');
+  return end === -1 ? null : source.slice(end + 2);
+}
+
+/** Read a tag name starting at `start`, or null when it is not a valid name. */
+function readTagName(source: string, start: number): { name: string; end: number } | null {
+  if (!/[A-Za-z_]/.test(source[start] ?? '')) return null;
+  let end = start + 1;
+  while (end < source.length && /[A-Za-z0-9_.:-]/.test(source[end] ?? '')) end++;
+  return { name: source.slice(start, end), end };
+}
+
+/** Skip whitespace, returning the first non-whitespace index. */
+function skipWhitespace(source: string, start: number): number {
+  let i = start;
+  while (i < source.length && /\s/.test(source[i] ?? '')) i++;
+  return i;
+}
+
+/** Parse one quoted attribute starting at `start`; returns the index after it. */
+function readAttribute(source: string, start: number): number | null {
+  const name = readTagName(source, start);
+  if (!name) return null;
+  let i = skipWhitespace(source, name.end);
+  if (source[i] !== '=') return null;
+  i = skipWhitespace(source, i + 1);
+  const quote = source[i];
+  if (quote !== '"' && quote !== "'") return null;
+  const close = source.indexOf(quote, i + 1);
+  return close === -1 ? null : close + 1;
+}
+
+/** Parse an opening tag starting right after its `<`. */
+function readOpenTag(
+  source: string,
+  start: number
+): { name: string; next: number; selfClosing: boolean } | null {
+  const name = readTagName(source, start);
+  if (!name) return null;
+  let i = name.end;
+  while (true) {
+    i = skipWhitespace(source, i);
+    const ch = source[i];
+    if (ch === undefined) return null;
+    if (ch === '>') return { name: name.name, next: i + 1, selfClosing: false };
+    if (ch === '/') {
+      return source[i + 1] === '>' ? { name: name.name, next: i + 2, selfClosing: true } : null;
+    }
+    const next = readAttribute(source, i);
+    if (next === null) return null;
+    i = next;
+  }
+}
+
+/** Read the next markup token; text spans run until the next `<`. */
+function readMarkupToken(source: string, from: number): MarkupToken | null {
+  const lt = source.indexOf('<', from);
+  if (lt === -1) return { kind: 'text', next: source.length };
+  if (
+    source.startsWith('<!--', lt) ||
+    source.startsWith('<![CDATA[', lt) ||
+    source.startsWith('<!', lt) ||
+    source.startsWith('<?', lt)
+  ) {
+    return null;
+  }
+  if (source[lt + 1] === '/') {
+    const end = source.indexOf('>', lt + 2);
+    if (end === -1) return null;
+    const name = source.slice(lt + 2, end).trim();
+    if (!TAG_NAME_PATTERN.test(name)) return null;
+    return { kind: 'close', name, next: end + 1 };
+  }
+  const open = readOpenTag(source, lt + 1);
+  return open === null ? null : { kind: 'open', ...open };
+}
+
+/** Apply RSS structure rules for an opening tag. */
+function acceptOpenTag(stack: string[], state: RssState, token: OpenToken): boolean {
+  if (!state.rootSeen) {
+    if (token.name !== 'rss') return false;
+    state.rootSeen = true;
+  }
+  if (token.name === 'channel' && stack[stack.length - 1] === 'rss') state.channelSeen = true;
+  if (token.name === 'item') {
+    if (state.itemOpen || stack[stack.length - 1] !== 'channel') return false;
+    state.itemOpen = true;
+  }
+  if (!token.selfClosing) {
+    stack.push(token.name);
+    if (stack.length > 64) return false;
+  }
+  return true;
+}
+
+/** Apply RSS structure rules for a closing tag. */
+function acceptCloseTag(stack: string[], state: RssState, token: CloseToken): boolean {
+  if (stack.pop() !== token.name) return false;
+  if (token.name === 'item') state.itemOpen = false;
+  return true;
+}
+
+/** Check that the XML is well-formed RSS with an rss/channel/item structure. */
+function isWellFormedRss(xml: string): boolean {
+  const source = stripXmlDeclaration(xml);
+  if (source === null) return false;
+  const stack: string[] = [];
+  const state: RssState = { rootSeen: false, channelSeen: false, itemOpen: false };
+  let index = 0;
+  while (index < source.length) {
+    const token = readMarkupToken(source, index);
+    if (token === null) return false;
+    index = token.next;
+    if (token.kind === 'close') {
+      if (!acceptCloseTag(stack, state, token)) return false;
+      continue;
+    }
+    if (token.kind === 'open' && !acceptOpenTag(stack, state, token)) return false;
+  }
+  return stack.length === 0 && state.rootSeen && state.channelSeen;
+}
+
 /**
  * Parse Bing's RSS channel into results. Tolerates missing fields and returns an
  * empty array for anything that is not an RSS feed, so a proxy error page never
  * becomes fake search results.
  */
 export function parseBingRss(xml: string): WebSearchResult[] {
-  if (!xml.includes('<rss') || !xml.includes('<item>')) return [];
+  if (!isWellFormedRss(xml) || !xml.includes('<item>')) return [];
   const items = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
   const results: WebSearchResult[] = [];
   for (const item of items) {

@@ -52,7 +52,10 @@ readme_badge_version() {
 check_readme_badge() {
   local file="$1"
   local expected="$2"
-  [ -f "$file" ] || return 0
+  if [ ! -f "$file" ]; then
+    echo "release: $file is missing" >&2
+    return 1
+  fi
   local actual
   if ! actual="$(readme_badge_version "$file")"; then
     echo "release: $file has no version badge" >&2
@@ -124,7 +127,7 @@ run_post_release_check() {
     fail_post "AGENTS.md ($POST_AGENTS) != VERSION (v$POST_VERSION)"
   fi
   for readme in README.md README.zh-CN.md; do
-    if [ -f "$readme" ] && ! check_readme_badge "$readme" "$POST_VERSION"; then
+    if ! check_readme_badge "$readme" "$POST_VERSION"; then
       fail_post "$readme version badge does not match VERSION ($POST_VERSION)"
     fi
   done

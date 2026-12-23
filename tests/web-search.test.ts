@@ -55,6 +55,34 @@ describe('parseBingRss', () => {
     expect(parseBingRss('<html>not rss</html>')).toEqual([]);
     expect(parseBingRss('<rss version="2.0"><channel></channel></rss>')).toEqual([]);
     expect(parseBingRss('<rss><channel><item><title>broken</title></channel></rss>')).toEqual([]);
+    expect(
+      parseBingRss('<rss><channel><item><title>ok</title><link>https://e</link></item></channel>')
+    ).toEqual([]);
+    expect(
+      parseBingRss(
+        '<rss><channel><item><title>ok</title><link>https://e</link></channel></item></rss>'
+      )
+    ).toEqual([]);
+    expect(
+      parseBingRss(
+        '<rss><channel><item><title>ok</title><link>https://e</link><item></item></item></channel></rss>'
+      )
+    ).toEqual([]);
+    expect(
+      parseBingRss(
+        '<rss><channel><item><title>bad <tag</title><link>https://e</link></item></channel></rss>'
+      )
+    ).toEqual([]);
+    expect(
+      parseBingRss(
+        '<rss><channel><!-- comment --><item><title>ok</title><link>https://e</link></item></channel></rss>'
+      )
+    ).toEqual([]);
+    expect(
+      parseBingRss(
+        '<!DOCTYPE rss><rss><channel><item><title>ok</title><link>https://e</link></item></channel></rss>'
+      )
+    ).toEqual([]);
   });
 
   it('skips items missing title or link while keeping complete items', () => {
