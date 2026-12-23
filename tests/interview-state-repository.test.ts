@@ -366,13 +366,14 @@ describe('InterviewStateRepository', () => {
 
       expect(id).toBe('new-id');
       expect(mockPrisma.interview.create).toHaveBeenCalledWith({
-        data: {
+        data: expect.objectContaining({
           userId: 'user-123',
           templateId: 'template-1',
-          status: 'PENDING',
+          status: 'AWAITING_CONSENT',
+          consentVersion: '1',
           maxFollowups: 5,
           version: 1,
-        },
+        }),
       });
     });
   });
@@ -407,7 +408,7 @@ describe('InterviewStateRepository', () => {
       expect(mockPrisma.interview.findFirst).toHaveBeenCalledWith({
         where: {
           userId: 'user-123',
-          status: { in: ['ACTIVE', 'PROCESSING', 'WAITING', 'PENDING'] },
+          status: { in: ['PENDING', 'ACTIVE', 'PROCESSING', 'WAITING', 'AWAITING_CONSENT'] },
         },
         orderBy: { createdAt: 'desc' },
         include: {

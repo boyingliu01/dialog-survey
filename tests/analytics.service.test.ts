@@ -158,9 +158,11 @@ describe('AnalyticsService', () => {
         PENDING: 0,
         ACTIVE: 0,
         WAITING: 0,
+        AWAITING_CONSENT: 0,
         COMPLETED: 0,
         CANCELLED: 0,
         INTERRUPTED: 0,
+        WITHDRAWN: 0,
       });
     });
 
@@ -185,7 +187,7 @@ describe('AnalyticsService', () => {
 
       const result = await service.getStatusDistribution();
 
-      expect(Object.keys(result)).toHaveLength(6);
+      expect(Object.keys(result)).toHaveLength(8);
       expect(result['CANCELLED']).toBe(2);
       expect(result['PENDING']).toBe(0);
     });
@@ -353,9 +355,11 @@ describe('AnalyticsService', () => {
           PENDING: 0,
           ACTIVE: 0,
           WAITING: 0,
+          AWAITING_CONSENT: 0,
           COMPLETED: 0,
           CANCELLED: 0,
           INTERRUPTED: 0,
+          WITHDRAWN: 0,
         },
       });
     });
@@ -389,9 +393,11 @@ describe('AnalyticsService', () => {
         PENDING: 1,
         ACTIVE: 1,
         WAITING: 0,
+        AWAITING_CONSENT: 0,
         COMPLETED: 2,
         CANCELLED: 1,
         INTERRUPTED: 0,
+        WITHDRAWN: 0,
       });
     });
 

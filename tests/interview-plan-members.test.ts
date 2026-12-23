@@ -100,7 +100,7 @@ describe('InterviewPlanService - Member Management (Issue #10)', () => {
           userId: 'user-2',
           templateId: 'tpl-1',
           planId: 'plan-1',
-          status: 'PENDING',
+          status: 'AWAITING_CONSENT',
         }),
       });
       expect(mockPrisma.interviewPlan.update).toHaveBeenCalledWith({
@@ -303,7 +303,7 @@ describe('InterviewPlanService - Member Management (Issue #10)', () => {
           planId: 'plan-1',
           // INTERRUPTED (#232) is terminal too: reminding someone whose interview was
           // closed as abandoned is nagging about a conversation the system ended.
-          status: { notIn: ['COMPLETED', 'CANCELLED', 'INTERRUPTED'] },
+          status: { notIn: ['COMPLETED', 'CANCELLED', 'INTERRUPTED', 'WITHDRAWN'] },
         },
         select: { id: true, userId: true },
       });

@@ -6,6 +6,7 @@ import { messageSender } from './integrations/dingtalk/message-sender.js';
 import { TemplateRepository } from './repositories/template.repository.js';
 import type { AuditCleanupService } from './services/audit-cleanup.service.js';
 import type { InterviewTimeoutService } from './services/interview-timeout.service.js';
+import type { RetentionCleanupService } from './services/retention-cleanup.service.js';
 import { error, info, warn } from './utils/logger.js';
 import type { PrismaClient } from './utils/prisma-client.js';
 
@@ -34,6 +35,28 @@ export function scheduleAuditCleanup(
     }
   });
   info('Audit cleanup cron scheduled (daily at 2:00 AM)');
+  return task;
+}
+
+/** Schedule the daily 3:00 AM retention cleanup (all statuses + artifacts). */
+export function scheduleRetentionCleanup(
+  retentionCleanup: RetentionCleanupService,
+  activeTasks: Set<Promise<unknown>>
+): ReturnType<typeof cron.schedule> {
+  const task = cron.schedule('0 3 * * *', async () => {
+    const cleanupRun = retentionCleanup.cleanupExpired(new Date()).catch((err: unknown) => {
+      error('Retention cleanup cron job failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+    activeTasks.add(cleanupRun);
+    try {
+      await cleanupRun;
+    } finally {
+      activeTasks.delete(cleanupRun);
+    }
+  });
+  info('Retention cleanup cron scheduled (daily at 3:00 AM)');
   return task;
 }
 

@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { OpenAICompatibleLLM } from '../integrations/llm/openai-compatible.js';
 import { error, info } from '../utils/logger.js';
+import type { PrismaClient } from '../utils/prisma-client.js';
+import { anonymizeReportFields } from '../utils/report-anonymizer.js';
 import { withRetry } from '../utils/retry.js';
+import { GeneratedArtifactService } from './artifact-registry.service.js';
 import { promptService } from './prompt.service.js';
 
 export interface Report {
@@ -46,7 +49,8 @@ export function createEmptyDimensionReport(interviewId: string): ReportWithDimen
 export async function generateReport(
   interviewId: string,
   topic: string,
-  qaPairs: Array<{ question: string; answer: string }>
+  qaPairs: Array<{ question: string; answer: string }>,
+  prisma?: PrismaClient
 ): Promise<Report> {
   info('Generating report', { interviewId, qaCount: qaPairs.length });
 
@@ -56,7 +60,7 @@ export async function generateReport(
       error('LLM returned empty content, using fallback', { interviewId });
       return degradedReport(interviewId, topic, qaPairs);
     }
-    return await finalizeReport(interviewId, content);
+    return await finalizeReport(interviewId, content, prisma);
   } catch (e) {
     const errorMsg = e instanceof Error ? e.message : 'Unknown error';
     error('LLM report generation FAILED, using fallback', { interviewId, error: errorMsg });
@@ -97,9 +101,13 @@ async function requestReportContent(
  * rather than a second pass over the text — so the log cannot disagree with what
  * was stored.
  */
-async function finalizeReport(interviewId: string, content: string): Promise<Report> {
+async function finalizeReport(
+  interviewId: string,
+  content: string,
+  prisma?: PrismaClient
+): Promise<Report> {
   const parsed = parseReportContent(content);
-  const report: Report = {
+  const report: Report = anonymizeReportFields<Report>({
     interviewId,
     content,
     keyFindings: parsed.keyFindings,
@@ -107,7 +115,7 @@ async function finalizeReport(interviewId: string, content: string): Promise<Rep
     recommendations: parsed.recommendations,
     generatedAt: new Date(),
     usedLLM: true,
-  };
+  });
 
   info('LLM report generated successfully', {
     interviewId,
@@ -121,7 +129,7 @@ async function finalizeReport(interviewId: string, content: string): Promise<Rep
   // the Markdown copy degrades the export but not the analysis — whereas
   // throwing here would fail the whole turn after the expensive part succeeded.
   try {
-    await saveReport(report);
+    await saveReport(report, prisma);
   } catch (e) {
     error('Report file write failed, keeping the report in memory', {
       interviewId,
@@ -147,7 +155,7 @@ function degradedReport(
 ): Report {
   const fallback = createFallbackReport(interviewId, topic, qaPairs);
   fallback.usedLLM = false;
-  return fallback;
+  return anonymizeReportFields(fallback);
 }
 
 /** First regex that matches, so a stricter pattern can be tried before a looser one. */
@@ -320,12 +328,29 @@ function logWriteFailure(filepath: string, e: unknown): void {
  * discarded over an unwritable directory. The throw is kept rather than
  * swallowed here so the caller can log the real error and decide.
  */
-async function saveReport(report: Report): Promise<string> {
+async function saveReport(report: Report, prisma?: PrismaClient): Promise<string> {
+  const safe = anonymizeReportFields(report);
+  return prisma ? writeRegisteredReport(safe, prisma) : writeLegacyReport(safe);
+}
+
+async function writeRegisteredReport(safe: Report, prisma: PrismaClient): Promise<string> {
+  const artifacts = new GeneratedArtifactService(prisma);
+  const written = await artifacts.writeArtifact({
+    interviewId: safe.interviewId,
+    kind: 'report_md',
+    ext: 'md',
+    content: safe.content,
+  });
+  info('Report saved', { filepath: written.path });
+  return written.path;
+}
+
+function writeLegacyReport(safe: Report): string {
   const reportsDir = process.env['REPORTS_DIR'] || './reports';
-  const filename = `${report.interviewId}_${Date.now()}.md`;
+  const filename = `${safe.interviewId}_${Date.now()}.md`;
   const filepath = path.join(reportsDir, filename);
 
-  writeReportOrThrow(reportsDir, filepath, report.content);
+  writeReportOrThrow(reportsDir, filepath, safe.content);
   info('Report saved', { filepath });
   return filepath;
 }

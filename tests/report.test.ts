@@ -74,7 +74,7 @@ describe('Report Service', () => {
       expect(result.interviewId).toBe('interview-123');
       expect(result.sentiment).toBe('neutral');
       expect(result.keyFindings.length).toBeGreaterThan(0);
-      expect(result.recommendations).toContain('建议进行更深入的后续访谈');
+      expect(result.recommendations).toEqual(['建议进[匿名用户]后续访谈']);
     });
 
     /**

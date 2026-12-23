@@ -1,6 +1,12 @@
 import { polishFirstQuestion } from '../../services/followup.service.js';
+import { parseTemplateContent } from '../../utils/consent-policy.js';
 import type { PrismaClient } from '../../utils/prisma-client.js';
-import type { InterviewState, NodeOutput } from '../types/index.js';
+import {
+  DEFAULT_TEMPLATE_CONTENT,
+  type InterviewState,
+  type NodeOutput,
+  type TemplateContent,
+} from '../types/index.js';
 import { loadTemplateContent } from './template-utils.js';
 
 /**
@@ -33,21 +39,42 @@ function withIntentLabel(greeting: string, templateName: string | undefined): st
   return `欢迎参加${title}。\n\n${greeting}`;
 }
 
+/** Pure first-question message builder: no DB, file, message or state writes. */
+export async function buildFirstQuestionMessage(content: TemplateContent): Promise<string> {
+  const firstQuestion = content.questions[0] || '请开始回答，我会根据您的回答进行追问。';
+  const refinedFirstQuestion = await polishFirstQuestion(firstQuestion);
+  const greeting = withIntentLabel(content.invitationPrompt, content.name);
+  const promise =
+    content.questions.length > 0 ? `\n\n${progressPromise(content.questions.length)}` : '';
+  return `${greeting}${promise}\n\n${refinedFirstQuestion}`;
+}
+
+export async function buildFirstQuestionMessageFromCapture(
+  contentJson: string | null | undefined,
+  templateName?: string
+): Promise<string> {
+  const raw = parseTemplateContent(contentJson);
+  const questions = Array.isArray(raw['questions'])
+    ? raw['questions'].filter((q): q is string => typeof q === 'string')
+    : [];
+  const content: TemplateContent = {
+    ...DEFAULT_TEMPLATE_CONTENT,
+    ...(templateName ? { name: templateName } : {}),
+    invitationPrompt:
+      typeof raw['invitationPrompt'] === 'string'
+        ? raw['invitationPrompt']
+        : DEFAULT_TEMPLATE_CONTENT.invitationPrompt,
+    questions: questions.length > 0 ? questions : DEFAULT_TEMPLATE_CONTENT.questions,
+  };
+  return buildFirstQuestionMessage(content);
+}
+
 export async function planningNode(
   state: InterviewState,
   prisma?: PrismaClient
 ): Promise<Partial<InterviewState> & NodeOutput> {
   const content = await loadTemplateContent(state.templateId, prisma);
-  const firstQuestion = content.questions[0] || '请开始回答，我会根据您的回答进行追问。';
-  const refinedFirstQuestion = await polishFirstQuestion(firstQuestion);
-  const greeting = withIntentLabel(content.invitationPrompt, content.name);
-
-  // The count is appended by code rather than left to the template author, and is
-  // omitted for an empty question list -- `progressPromise` would read "共 0 个话题"
-  // and promise a progress marker the interview will never produce.
-  const promise =
-    content.questions.length > 0 ? `\n\n${progressPromise(content.questions.length)}` : '';
-  const fullMessage = `${greeting}${promise}\n\n${refinedFirstQuestion}`;
+  const fullMessage = await buildFirstQuestionMessage(content);
 
   return {
     status: 'ACTIVE',

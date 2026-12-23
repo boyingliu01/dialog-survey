@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { TemplateRepository } from '../repositories/template.repository.js';
 import type { TemplateDimensionService } from '../services/template-dimension.service.js';
 import { TemplateStatus } from '../utils/prisma-client.js';
+import { TemplatePublishValidationError } from '../utils/template-publish-validator.js';
 
 /** The fields `PUT /api/templates/:id` accepts. */
 interface TemplateUpdateInput {
@@ -132,9 +133,15 @@ function registerTemplateItemRoutes(fastify: FastifyInstance, deps: TemplateRout
     const template = await requireTemplate(templateRepo, id, reply);
     if (!template) return;
 
-    const updated = await templateRepo.update(id, templateUpdateData(input));
-
-    return reply.send(formatTemplateResponse(updated));
+    try {
+      const updated = await templateRepo.update(id, templateUpdateData(input));
+      return reply.send(formatTemplateResponse(updated));
+    } catch (e) {
+      if (e instanceof TemplatePublishValidationError) {
+        return reply.status(400).send({ error: e.message });
+      }
+      throw e;
+    }
   });
 
   fastify.delete('/api/templates/:id', async (request, reply) => {
@@ -208,8 +215,15 @@ function registerStatusToggle(
     const { id } = request.params as { id: string };
     const template = await requireTemplate(repo, id, reply);
     if (!template) return;
-    const updated = await repo.update(id, { status });
-    return statusResponse(updated);
+    try {
+      const updated = await repo.update(id, { status });
+      return statusResponse(updated);
+    } catch (e) {
+      if (e instanceof TemplatePublishValidationError) {
+        return reply.status(400).send({ error: e.message });
+      }
+      throw e;
+    }
   });
 }
 

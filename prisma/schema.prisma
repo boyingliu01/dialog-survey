@@ -13,9 +13,11 @@ enum InterviewStatus {
   ACTIVE
   PROCESSING
   WAITING
+  AWAITING_CONSENT
   COMPLETED
   CANCELLED
   INTERRUPTED
+  WITHDRAWN
 }
 
 enum SendStatus {
@@ -52,6 +54,12 @@ model Interview {
   // closing message containing the rating invitation (not proof of delivery).
   respondentRating  Int?
   ratingPromptedAt  DateTime?
+  // M1b (#291): frozen consent snapshot and lifecycle timestamps.
+  consentAt              DateTime?
+  consentVersion         String?
+  withdrawnAt            DateTime?
+  withdrawalRequestedAt  DateTime?
+  consentSnapshot        Json?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   nudgeCount      Int              @default(0) // Number of timeout nudge reminders sent
@@ -66,6 +74,18 @@ model Interview {
   @@index([status])
   @@index([planId])
   @@index([userId, status, ratingPromptedAt])
+}
+
+// M1b (#291): registry for system-generated report/export files.
+// No FK: rows outlive Interview deletion until their files are cleaned.
+model GeneratedArtifact {
+  id          String   @id
+  interviewId String
+  fileName    String   @unique
+  kind        String
+  createdAt   DateTime @default(now())
+
+  @@index([interviewId])
 }
 
 model Message {

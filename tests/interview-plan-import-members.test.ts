@@ -126,7 +126,7 @@ describe('InterviewPlanService.importMembers', () => {
     });
     expect(created).toHaveLength(2);
     for (const interview of created) {
-      expect(interview.status).toBe('PENDING');
+      expect(interview.status).toBe('AWAITING_CONSENT');
       expect(interview.templateId).toBe(templateId);
     }
 

@@ -95,6 +95,43 @@
         <code class="bg-gray-100 px-1 rounded">lastQuestionFlag</code>
       </p>
     </div>
+    <div class="space-y-3 border-t border-gray-200 pt-4">
+      <h3 class="text-sm font-semibold text-gray-700">知情同意与留存配置</h3>
+      <div>
+        <label for="consentText" class="block text-xs font-medium text-gray-600 mb-1">知情同意补充说明</label>
+        <textarea id="consentText" name="consentText" rows="3"
+                  class="block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm px-3 py-2 border"
+                  placeholder="模板作者填写的同意说明（不覆盖系统固定条款）"></textarea>
+        <p class="text-xs text-gray-400 mt-1">发布前必须填写；系统固定条款会自动附加并优先。</p>
+      </div>
+      <div>
+        <label for="consentVersion" class="block text-xs font-medium text-gray-600 mb-1">同意条款版本</label>
+        <input id="consentVersion" name="consentVersion" type="text" maxlength="32"
+               class="block w-full rounded-md border-gray-300 shadow-sm sm:text-sm px-3 py-2 border"
+               placeholder="默认 1">
+      </div>
+      <div>
+        <label for="retentionDays" class="block text-xs font-medium text-gray-600 mb-1">数据留存天数</label>
+        <input id="retentionDays" name="retentionDays" type="number" min="1" max="3650"
+               class="block w-full rounded-md border-gray-300 shadow-sm sm:text-sm px-3 py-2 border"
+               placeholder="默认 90">
+      </div>
+      <div>
+        <label for="withdrawalPolicy" class="block text-xs font-medium text-gray-600 mb-1">撤回处理策略</label>
+        <select id="withdrawalPolicy" name="withdrawalPolicy"
+                class="block w-full rounded-md border-gray-300 shadow-sm sm:text-sm px-3 py-2 border">
+          <option value="">默认（删除）</option>
+          <option value="delete">删除</option>
+          <option value="anonymize">匿名化</option>
+        </select>
+      </div>
+      <div>
+        <label for="retentionContact" class="block text-xs font-medium text-gray-600 mb-1">联系人</label>
+        <input id="retentionContact" name="retentionContact" type="text" maxlength="200"
+               class="block w-full rounded-md border-gray-300 shadow-sm sm:text-sm px-3 py-2 border"
+               placeholder="默认由系统回退配置">
+      </div>
+    </div>
     <div class="flex justify-end gap-2 pt-1">
       <button type="submit" id="submit-btn"
               class="inline-flex items-center px-3 py-1.5 text-xs font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700 focus:ring-2 focus:ring-indigo-500 disabled:opacity-50">

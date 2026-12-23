@@ -16,7 +16,17 @@ export const InterviewStateSchema = z.object({
   templateId: z.string().optional(),
   interviewId: z.string().optional(),
   status: z
-    .enum(['PENDING', 'ACTIVE', 'PROCESSING', 'WAITING', 'COMPLETED', 'CANCELLED', 'INTERRUPTED'])
+    .enum([
+      'PENDING',
+      'ACTIVE',
+      'PROCESSING',
+      'WAITING',
+      'AWAITING_CONSENT',
+      'COMPLETED',
+      'CANCELLED',
+      'INTERRUPTED',
+      'WITHDRAWN',
+    ])
     .default('PENDING'),
   userName: z.string().optional(),
   messages: z.array(
@@ -114,6 +124,15 @@ export interface TemplateContent {
     keywords?: string[];
   }>;
   analysisConfig?: Record<string, unknown>;
+  consent?: {
+    text: string;
+    version?: string;
+  };
+  retention?: {
+    days: number;
+    withdrawalPolicy?: 'delete' | 'anonymize';
+    contact?: string;
+  };
 }
 
 export const DEFAULT_TEMPLATE_CONTENT: TemplateContent = {

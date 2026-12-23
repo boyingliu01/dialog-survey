@@ -61,6 +61,7 @@ import {
 } from './server-lifecycle.js';
 import {
   scheduleAuditCleanup,
+  scheduleRetentionCleanup,
   scheduleTimeoutSweep,
   sendTimeoutNudge,
   totalQuestionsOf,
@@ -71,6 +72,7 @@ import { AuditCleanupService } from './services/audit-cleanup.service.js';
 import { ExportService } from './services/export.service.js';
 import { InterviewPlanService } from './services/interview-plan.service.js';
 import { InterviewTimeoutService } from './services/interview-timeout.service.js';
+import { RetentionCleanupService } from './services/retention-cleanup.service.js';
 import { logStartupConfigSummary } from './services/startup-config-check.js';
 import { type StreamMessage, processStreamMessage } from './services/stream-message.service.js';
 import { TemplateDimensionService } from './services/template-dimension.service.js';
@@ -291,6 +293,7 @@ function registerScheduledJobs(
   return [
     scheduleAuditCleanup(auditCleanup, activeAuditCleanups),
     scheduleTimeoutSweep(timeoutService, activeAuditCleanups),
+    scheduleRetentionCleanup(new RetentionCleanupService(applicationPrisma), activeAuditCleanups),
   ];
 }
 

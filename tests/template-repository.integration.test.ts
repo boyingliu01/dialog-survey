@@ -141,7 +141,11 @@ describe('TemplateRepository (Integration)', () => {
     it('should update template status to PUBLISHED', async () => {
       const created = await repo.create({
         name: '发布测试',
-        content: { questions: ['Q1'] },
+        content: {
+          questions: ['Q1'],
+          consent: { text: '同意说明' },
+          retention: { days: 30 },
+        },
       });
       createdIds.push(created.id);
 
@@ -171,7 +175,10 @@ describe('TemplateRepository (Integration)', () => {
       createdIds.push(draft1.id);
       const draft2 = await repo.create({ name: '草稿2', content: { q: 2 } });
       createdIds.push(draft2.id);
-      const published = await repo.create({ name: '已发布', content: { q: 3 } });
+      const published = await repo.create({
+        name: '已发布',
+        content: { q: 3, consent: { text: '同意说明' }, retention: { days: 30 } },
+      });
       createdIds.push(published.id);
       await repo.update(published.id, { status: 'PUBLISHED' });
 

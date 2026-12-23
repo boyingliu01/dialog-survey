@@ -1,4 +1,5 @@
 import { messageSender } from '../integrations/dingtalk/message-sender.js';
+import { composeConsentPrompt, resolveSnapshotForInterview } from '../utils/consent-policy.js';
 import { error, info, warn } from '../utils/logger.js';
 import { PlanStatus, SendStatus } from '../utils/prisma-client.js';
 import { InterviewPlanServiceBase } from './interview-plan-base.service.js';
@@ -120,7 +121,7 @@ export class InterviewPlanSendService extends InterviewPlanServiceBase {
       where: { id: planId },
       include: {
         template: { select: { content: true } },
-        interviews: { where: { status: 'PENDING' } },
+        interviews: { where: { status: { in: ['PENDING', 'AWAITING_CONSENT'] } } },
       },
     });
     if (!plan) throw new Error(`Plan not found: ${planId}`);
@@ -133,16 +134,35 @@ export class InterviewPlanSendService extends InterviewPlanServiceBase {
     planId: string
   ): Promise<SendTally> {
     const invitationPrompt = parseInvitationPrompt(plan.template?.content, plan.templateId);
-    let sent = 0;
-    let failed = 0;
-
+    const tally: SendTally = { sent: 0, failed: 0 };
     for (const interview of plan.interviews) {
-      // Skip if user already has an active interview in another plan
-      if (await this.hasActiveInterviewElsewhere(interview.userId, planId)) continue;
-      if (await this.deliverInvitation(interview, plan.name, invitationPrompt, planId)) sent++;
-      else failed++;
+      await this.deliverPlanInterview(plan, planId, invitationPrompt, interview, tally);
     }
-    return { sent, failed };
+    return tally;
+  }
+
+  private async deliverPlanInterview(
+    plan: Awaited<ReturnType<InterviewPlanSendService['loadSendablePlan']>>,
+    planId: string,
+    invitationPrompt: string,
+    interview: Awaited<
+      ReturnType<InterviewPlanSendService['loadSendablePlan']>
+    >['interviews'][number],
+    tally: SendTally
+  ): Promise<void> {
+    // Skip if user already has an active interview in another plan
+    if (await this.hasActiveInterviewElsewhere(interview.userId, planId)) return;
+    const prompt = consentPromptForInterview(interview, plan.template?.content, invitationPrompt);
+    if (prompt === null) {
+      error('Invalid consent snapshot while sending plan invitation', {
+        planId,
+        interviewId: interview.id,
+      });
+      tally.failed++;
+      return;
+    }
+    if (await this.deliverInvitation(interview, plan.name, prompt, planId)) tally.sent++;
+    else tally.failed++;
   }
 
   /**
@@ -154,7 +174,7 @@ export class InterviewPlanSendService extends InterviewPlanServiceBase {
       where: {
         userId,
         planId: { not: planId },
-        status: { notIn: ['COMPLETED', 'CANCELLED'] },
+        status: { in: ['PENDING', 'ACTIVE', 'PROCESSING', 'WAITING', 'AWAITING_CONSENT'] },
       },
       select: { id: true },
     });
@@ -256,11 +276,28 @@ export class InterviewPlanSendService extends InterviewPlanServiceBase {
         id: true,
         userId: true,
         sendStatus: true,
+        status: true,
+        consentSnapshot: true,
         plan: { select: { id: true, name: true, templateId: true } },
       },
     });
 
     if (!interview) return { error: `Interview not found: ${interviewId}` };
+    return this.buildResendTarget(interview, planId, interviewId);
+  }
+
+  private async buildResendTarget(
+    interview: {
+      id: string;
+      userId: string;
+      sendStatus: SendStatus;
+      status: string;
+      consentSnapshot: unknown;
+      plan: { id: string; name: string; templateId: string } | null;
+    },
+    planId: string,
+    interviewId: string
+  ): Promise<ResendTarget | { error: string }> {
     // The plan id comes from the URL, so this is a real authorization check: it
     // stops a resend addressed to one plan from reaching another plan's interview.
     if (interview.plan?.id !== planId) {
@@ -272,8 +309,18 @@ export class InterviewPlanSendService extends InterviewPlanServiceBase {
       select: { content: true },
     });
     const invitationPrompt = parseInvitationPrompt(template?.content, interview.plan.templateId);
+    const prompt = consentPromptForInterview(interview, template?.content, invitationPrompt);
+    if (prompt === null) return { error: 'Invalid consent snapshot for interview' };
     // Safe: the guard above returned early unless `plan` was present and matched.
-    return { interview: { ...interview, plan: interview.plan }, invitationPrompt };
+    return {
+      interview: {
+        id: interview.id,
+        userId: interview.userId,
+        sendStatus: interview.sendStatus,
+        plan: interview.plan as { id: string; name: string; templateId: string },
+      },
+      invitationPrompt: prompt,
+    };
   }
 
   protected async sendInvitation(
@@ -287,9 +334,7 @@ export class InterviewPlanSendService extends InterviewPlanServiceBase {
     // following a wrong name ends up messaging nothing and assumes the
     // invitation is broken.
     const replyTarget = botName ? `回复 ${botName} 任意消息` : '直接回复本机器人任意消息';
-    const message = invitationPrompt
-      ? `${invitationPrompt}\n\n（来自「${planName}」访谈。请直接在钉钉中${replyTarget}即可开始访谈。）`
-      : `您被邀请参与「${planName}」访谈。请直接在钉钉中${replyTarget}（如"你好"或"开始"）即可开始访谈。`;
+    const message = invitationMessage(planName, invitationPrompt, replyTarget);
     const result = await messageSender.sendTextMessage([userId], message);
     if (result.failedUserIds.length > 0) {
       const errors =
@@ -324,4 +369,34 @@ export class InterviewPlanSendService extends InterviewPlanServiceBase {
   async cancelPlan(planId: string): Promise<void> {
     await this.updatePlanStatus(planId, PlanStatus.CANCELLED);
   }
+}
+
+function consentPromptForInterview(
+  interview: { status: string; consentSnapshot: unknown },
+  templateContent: string | undefined,
+  legacyPrompt: string
+): string | null {
+  if (interview.status !== 'AWAITING_CONSENT') return legacyPrompt;
+  try {
+    return composeConsentPrompt(
+      resolveSnapshotForInterview(interview.consentSnapshot, templateContent)
+    );
+  } catch (err) {
+    warn('Failed to compose consent prompt for plan send', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
+}
+
+function invitationMessage(
+  planName: string,
+  invitationPrompt: string,
+  replyTarget: string
+): string {
+  if (invitationPrompt.startsWith('【模板补充说明')) return invitationPrompt;
+  if (invitationPrompt) {
+    return `${invitationPrompt}\n\n（来自「${planName}」访谈。请直接在钉钉中${replyTarget}即可开始访谈。）`;
+  }
+  return `您被邀请参与「${planName}」访谈。请直接在钉钉中${replyTarget}（如"你好"或"开始"）即可开始访谈。`;
 }

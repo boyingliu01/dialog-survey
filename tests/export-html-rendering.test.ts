@@ -105,7 +105,7 @@ describe('PDF HTML rendering', () => {
       ]);
 
       expect(html).toContain('姓名: 张三');
-      expect(html).toContain('电话: 13800000000');
+      expect(html).toContain('电话: 138****0000');
       expect(html).not.toContain('别人');
     });
 
@@ -127,7 +127,7 @@ describe('PDF HTML rendering', () => {
     it('omits the name when the matching entry has none', async () => {
       const html = await render([{ userId: 'user-001', phone: '13900000000' }]);
 
-      expect(html).toContain('电话: 13900000000');
+      expect(html).toContain('电话: 139****0000');
       expect(html).not.toContain('姓名:');
     });
 

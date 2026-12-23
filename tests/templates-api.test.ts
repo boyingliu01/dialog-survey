@@ -238,7 +238,11 @@ describe('Template API Endpoints', () => {
       const template = await prisma.template.create({
         data: {
           name: 'Status Update',
-          content: JSON.stringify({ text: 'test' }),
+          content: JSON.stringify({
+            text: 'test',
+            consent: { text: '同意说明' },
+            retention: { days: 30 },
+          }),
           status: TemplateStatus.DRAFT,
         },
       });
@@ -353,7 +357,11 @@ describe('Template API Endpoints', () => {
       const template = await prisma.template.create({
         data: {
           name: 'Publish Me',
-          content: JSON.stringify({ text: 'publish' }),
+          content: JSON.stringify({
+            text: 'publish',
+            consent: { text: '同意说明' },
+            retention: { days: 30 },
+          }),
           status: TemplateStatus.DRAFT,
         },
       });

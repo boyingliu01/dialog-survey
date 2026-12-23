@@ -220,7 +220,7 @@ describe('admin-templates route coverage', () => {
       expect(body).toContain('# 访谈报告');
       expect(body).toContain('- **用户**: cov-user-1');
       expect(body).toContain('- **姓名**: 张三');
-      expect(body).toContain('- **电话**: 13800000001');
+      expect(body).toContain('- **电话**: 138****0001');
       expect(body).toContain('- **状态**: COMPLETED');
       expect(body).toContain('- **受访者评分**: 4/5');
       expect(body).not.toContain('interviewerRating');
@@ -403,7 +403,11 @@ describe('admin-templates route coverage', () => {
   describe('POST /admin/api/templates/:id/publish', () => {
     it('publishes a draft template and points HTMX at the detail fragment', async () => {
       const draft = await prisma.template.create({
-        data: { name: 'Draft To Publish', content: JSON.stringify({}), status: 'DRAFT' },
+        data: {
+          name: 'Draft To Publish',
+          content: JSON.stringify({ consent: { text: '同意说明' }, retention: { days: 30 } }),
+          status: 'DRAFT',
+        },
       });
 
       const res = await fx.app.inject({

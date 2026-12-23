@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { adminAuth } from '../../middleware/admin-auth.js';
+import { anonymizeExportData } from '../../utils/export-anonymizer.js';
 import { error } from '../../utils/logger.js';
 import { buildQuestionMap } from '../../utils/template-content.js';
 import { analysisSectionLines, reportHeaderLines, transcriptLines } from './report-view.js';
@@ -64,14 +65,20 @@ function registerReportMarkdownDownload(fastify: FastifyInstance, deps: ReportRo
       if (!interview) {
         return reply.status(404).type('text/plain').send('Interview not found');
       }
+      if (interview.status === 'WITHDRAWN') {
+        return reply.status(404).type('text/plain').send('Interview has been withdrawn');
+      }
 
       const report = await analysisService.getReportByInterviewId(interviewId);
       const inviteeInfo = await inviteeFor(interview.planId, interview.userId);
+      const safeInterview = anonymizeExportData(interview);
+      const safeInvitee = anonymizeExportData(inviteeInfo);
+      const safeReport = report ? anonymizeExportData(report) : null;
 
       const lines: string[] = ['# 访谈报告', ''];
-      lines.push(...reportHeaderLines(interview, inviteeInfo, interview.respondentRating));
-      lines.push(...transcriptLines(interview.messages));
-      if (report) lines.push(...analysisSectionLines(report));
+      lines.push(...reportHeaderLines(safeInterview, safeInvitee, interview.respondentRating));
+      lines.push(...transcriptLines(safeInterview.messages));
+      if (safeReport) lines.push(...analysisSectionLines(safeReport));
 
       const markdown = lines.join('\n');
       const filename = `interview-report-${interviewId}.md`;

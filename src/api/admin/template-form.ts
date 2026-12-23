@@ -1,5 +1,7 @@
 // @no-test-required: covered by tests/admin-templates-import.test.ts and tests/admin-error-branches.test.ts
 import { z } from 'zod';
+import { CONSENT_VERSION_RE, isValidTemplateContact } from '../../utils/consent-policy.js';
+import { TemplatePublishValidationError } from '../../utils/template-publish-validator.js';
 import { htmlError } from './html.js';
 
 /**
@@ -99,20 +101,129 @@ function buildDefaultContent(body: Record<string, unknown>): Record<string, unkn
     invitationPrompt: String(body['invitationPrompt'] || ''),
     questions: [],
   };
+  copyOptionalContentFields(content, body);
+  content['questions'] = questionsFromBody(body);
+  appendFlatConsentRetention(content, body);
+  return content;
+}
 
+function copyOptionalContentFields(
+  content: Record<string, unknown>,
+  body: Record<string, unknown>
+): void {
   for (const key of OPTIONAL_CONTENT_FIELDS) {
     if (body[key]) content[key] = body[key];
   }
-  content['questions'] = questionsFromBody(body);
+}
 
-  return content;
+function appendFlatConsentRetention(
+  content: Record<string, unknown>,
+  body: Record<string, unknown>
+): void {
+  const extras = buildFlatConsentRetention(body);
+  if (!extras.ok) return;
+  if (extras.consent) content['consent'] = extras.consent;
+  if (extras.retention) content['retention'] = extras.retention;
+}
+
+interface FlatConsentRetentionResult {
+  ok: boolean;
+  error?: string;
+  consent?: { text: string; version?: string };
+  retention?: { days: number; withdrawalPolicy?: 'delete' | 'anonymize'; contact?: string };
+}
+
+function trimmedString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+const INVALID_CONSENT = { ok: false, error: '模板知情同意配置无效' } as const;
+const INVALID_RETENTION = { ok: false, error: '模板留存配置无效' } as const;
+
+function validFlatVersion(version: string): boolean {
+  return version === '' || CONSENT_VERSION_RE.test(version);
+}
+
+function consentResult(text: string, version: string): FlatConsentRetentionResult {
+  const consent: { text: string; version?: string } = { text };
+  if (version) consent.version = version;
+  return { ok: true, consent };
+}
+
+function buildFlatConsent(body: Record<string, unknown>): FlatConsentRetentionResult {
+  const text = trimmedString(body['consentText']);
+  const version = trimmedString(body['consentVersion']);
+  if (!text && !version) return { ok: true };
+  if (!text || !validFlatVersion(version)) return INVALID_CONSENT;
+  return consentResult(text, version);
+}
+
+function validRetentionDays(raw: string): boolean {
+  return (
+    /^\d+$/.test(raw) && Number.isInteger(Number(raw)) && Number(raw) >= 1 && Number(raw) <= 3650
+  );
+}
+
+function validFlatPolicy(policy: string): boolean {
+  return policy === '' || policy === 'delete' || policy === 'anonymize';
+}
+
+function validFlatContact(contact: string): boolean {
+  return contact === '' || isValidTemplateContact(contact);
+}
+
+function flatRetentionValid(days: string, policy: string, contact: string): boolean {
+  return validRetentionDays(days) && validFlatPolicy(policy) && validFlatContact(contact);
+}
+
+function retentionResult(
+  days: string,
+  policy: string,
+  contact: string
+): FlatConsentRetentionResult {
+  const retention: { days: number; withdrawalPolicy?: 'delete' | 'anonymize'; contact?: string } = {
+    days: Number(days),
+  };
+  if (policy) retention.withdrawalPolicy = policy === 'anonymize' ? 'anonymize' : 'delete';
+  if (contact) retention.contact = contact;
+  return { ok: true, retention };
+}
+
+function buildFlatRetention(body: Record<string, unknown>): FlatConsentRetentionResult {
+  const daysRaw = trimmedString(body['retentionDays']);
+  const policy = trimmedString(body['withdrawalPolicy']);
+  const contact = trimmedString(body['retentionContact']);
+  if (!daysRaw && !policy && !contact) return { ok: true };
+  if (!flatRetentionValid(daysRaw, policy, contact)) return INVALID_RETENTION;
+  return retentionResult(daysRaw, policy, contact);
+}
+
+function buildFlatConsentRetention(body: Record<string, unknown>): FlatConsentRetentionResult {
+  const consent = buildFlatConsent(body);
+  if (!consent.ok) return consent;
+  const retention = buildFlatRetention(body);
+  if (!retention.ok) return retention;
+  const result: FlatConsentRetentionResult = { ok: true };
+  if (consent.consent) result.consent = consent.consent;
+  if (retention.retention) result.retention = retention.retention;
+  return result;
+}
+
+function hasContentObject(body: Record<string, unknown>): boolean {
+  const content = body['content'];
+  return Boolean(content && typeof content === 'object' && !Array.isArray(content));
+}
+
+/** Admin flat-form consent/retention atomic validation; null when valid. */
+export function validateFormConsentRetention(body: Record<string, unknown>): string | null {
+  if (hasContentObject(body)) return null;
+  const result = buildFlatConsentRetention(body);
+  return result.ok ? null : (result.error ?? '模板配置无效');
 }
 
 /** Take the template content from the submitted body, whichever shape it has. */
 export function buildContentFromForm(body: Record<string, unknown>): Record<string, unknown> {
-  if (body['content'] && typeof body['content'] === 'object' && !Array.isArray(body['content'])) {
-    return body['content'] as Record<string, unknown>;
-  }
+  if (hasContentObject(body)) return body['content'] as Record<string, unknown>;
   return buildDefaultContent(body);
 }
 
@@ -244,11 +355,27 @@ function isStaleRecordError(e: unknown): boolean {
  * a 409 (someone else changed the row), a missing lookup is a 404, and anything
  * else is a 500 with the original message surfaced for debugging.
  */
+interface UpdateErrorEntry {
+  match: (e: unknown) => boolean;
+  map: (e: unknown) => { status: number; body: string };
+}
+
+const UPDATE_ERROR_TABLE: UpdateErrorEntry[] = [
+  {
+    match: (e) => e instanceof TemplatePublishValidationError,
+    map: (e) => ({ status: 422, body: htmlError((e as Error).message) }),
+  },
+  { match: (e) => e instanceof z.ZodError, map: (e) => validationFailure(e as z.ZodError) },
+  { match: (e) => isStaleRecordError(e), map: () => staleFailure() },
+  {
+    match: (e) => isLookupFailure(e),
+    map: () => ({ status: 404, body: htmlError('Template not found') }),
+  },
+];
+
 export function mapUpdateError(e: unknown): { status: number; body: string } {
-  if (e instanceof z.ZodError) return validationFailure(e);
-  if (isStaleRecordError(e)) return staleFailure();
-  if (isLookupFailure(e)) return { status: 404, body: htmlError('Template not found') };
-  return serverFailure(e);
+  const entry = UPDATE_ERROR_TABLE.find(({ match }) => match(e));
+  return entry ? entry.map(e) : serverFailure(e);
 }
 
 /** 422 with the first Zod issue, which is the one the form highlights. */

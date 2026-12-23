@@ -17,7 +17,8 @@ vi.mock('playwright', () => ({
     launch: vi.fn().mockResolvedValue({
       newPage: vi.fn().mockResolvedValue({
         setContent: vi.fn().mockResolvedValue(undefined),
-        pdf: vi.fn().mockImplementation(async ({ path }: { path: string }) => {
+        pdf: vi.fn().mockImplementation(async ({ path }: { path?: string }) => {
+          if (!path) return Buffer.from('%PDF-mock');
           // Write a placeholder file so existsSync checks pass
           const { writeFileSync } = await import('node:fs');
           try {
@@ -25,6 +26,7 @@ vi.mock('playwright', () => ({
           } catch {
             // directory may not exist yet in test — ignore
           }
+          return undefined;
         }),
       }),
       close: vi.fn().mockResolvedValue(undefined),
@@ -168,7 +170,7 @@ describe('ExportService (Integration)', () => {
       const path = await service.exportInterviewToExcel(interviewId);
 
       expect(existsSync(path)).toBe(true);
-      expect(path).toContain(interviewId);
+      expect(path).toMatch(/[0-9a-f-]{36}\.xlsx$/);
       expect(path).toContain('export-test-reports');
     });
 
@@ -266,7 +268,7 @@ describe('ExportService (Integration)', () => {
       const path = await service.exportInterviewToPdf(interviewId);
 
       expect(existsSync(path)).toBe(true);
-      expect(path).toContain(interviewId);
+      expect(path).toMatch(/[0-9a-f-]{36}\.pdf$/);
       expect(path).toContain('export-test-reports');
 
       // Verify the mock PDF was written

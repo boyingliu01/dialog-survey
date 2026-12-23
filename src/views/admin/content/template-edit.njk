@@ -140,6 +140,45 @@
           <code class="bg-gray-100 px-1 rounded">lastQuestionFlag</code>
         </p>
       </div>
+      <div class="space-y-3 border-t border-gray-200 pt-4">
+        <h3 class="text-sm font-semibold text-gray-700">知情同意与留存配置</h3>
+        <div>
+          <label for="consentText" class="block text-sm font-medium text-gray-700">知情同意补充说明</label>
+          <textarea id="consentText" name="consentText" rows="3"
+                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm px-3 py-2 border"
+                    placeholder="模板作者填写的同意说明（不覆盖系统固定条款）">{{ template.consentText | default('') }}</textarea>
+        </div>
+        <div>
+          <label for="consentVersion" class="block text-sm font-medium text-gray-700">同意条款版本</label>
+          <input id="consentVersion" name="consentVersion" type="text" maxlength="32"
+                 value="{{ template.consentVersion | default('') }}"
+                 class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm px-3 py-2 border"
+                 placeholder="默认 1">
+        </div>
+        <div>
+          <label for="retentionDays" class="block text-sm font-medium text-gray-700">数据留存天数</label>
+          <input id="retentionDays" name="retentionDays" type="number" min="1" max="3650"
+                 value="{{ template.retentionDays | default('') }}"
+                 class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm px-3 py-2 border"
+                 placeholder="默认 90">
+        </div>
+        <div>
+          <label for="withdrawalPolicy" class="block text-sm font-medium text-gray-700">撤回处理策略</label>
+          <select id="withdrawalPolicy" name="withdrawalPolicy"
+                  class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm px-3 py-2 border">
+            <option value="" {% if not template.withdrawalPolicy %}selected{% endif %}>默认（删除）</option>
+            <option value="delete" {% if template.withdrawalPolicy == 'delete' %}selected{% endif %}>删除</option>
+            <option value="anonymize" {% if template.withdrawalPolicy == 'anonymize' %}selected{% endif %}>匿名化</option>
+          </select>
+        </div>
+        <div>
+          <label for="retentionContact" class="block text-sm font-medium text-gray-700">联系人</label>
+          <input id="retentionContact" name="retentionContact" type="text" maxlength="200"
+                 value="{{ template.retentionContact | default('') }}"
+                 class="mt-1 block w-full rounded-md border-gray-300 shadow-sm sm:text-sm px-3 py-2 border"
+                 placeholder="默认由系统回退配置">
+        </div>
+      </div>
     </div>
 
     <div class="flex justify-end gap-3 pt-4 border-t border-gray-200">

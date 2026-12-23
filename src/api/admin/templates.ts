@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { adminAuth } from '../../middleware/admin-auth.js';
 import { error, info } from '../../utils/logger.js';
+import { TemplatePublishValidationError } from '../../utils/template-publish-validator.js';
 import { htmlError } from './html.js';
 import { type AdminRoutesDeps, createAdminGuard } from './shared.js';
 import {
@@ -11,6 +12,7 @@ import {
   mapUpdateError,
   prepareTemplateImport,
   updateTemplateSchema,
+  validateFormConsentRetention,
   validateTemplateContent,
   versionSchema,
 } from './template-form.js';
@@ -145,6 +147,8 @@ function prepareWrite(
   rawBody: Record<string, unknown>,
   mode: 'create' | 'update'
 ): PreparedWrite | { error: string } {
+  const formError = validateFormConsentRetention(rawBody);
+  if (formError) return { error: formError };
   const content = buildContentFromForm(rawBody);
   const contentError = validateTemplateContent(content);
   if (contentError) return { error: contentError };
@@ -155,13 +159,20 @@ function prepareWrite(
     description: rawBody['description'],
     content,
   });
+  return { input: preparedInput(parsed) };
+}
 
+function preparedInput(parsed: {
+  name: string;
+  description?: string | null | undefined;
+  content: unknown;
+}): PreparedWrite['input'] {
   const input: PreparedWrite['input'] = {
     name: parsed.name,
     content: parsed.content as Record<string, unknown>,
   };
   if (parsed.description != null) input.description = parsed.description;
-  return { input };
+  return input;
 }
 
 /**
@@ -179,10 +190,19 @@ function readVersion(request: FastifyRequest): number | undefined {
 }
 
 /** The status and body for a failed create. */
-function createFailure(e: unknown): { status: number; body: string } {
+function knownCreateFailure(e: unknown): { status: number; body: string } | null {
+  if (e instanceof TemplatePublishValidationError) {
+    return { status: 422, body: htmlError(e.message) };
+  }
   if (e instanceof z.ZodError) {
     return { status: 422, body: htmlError(e.issues[0]?.message ?? 'Validation failed') };
   }
+  return null;
+}
+
+function createFailure(e: unknown): { status: number; body: string } {
+  const known = knownCreateFailure(e);
+  if (known) return known;
   const errMsg = e instanceof Error ? e.message : 'Failed to create template';
   error('Failed to create admin template', { error: errMsg });
   return { status: 500, body: htmlError(errMsg) };
@@ -274,6 +294,39 @@ function registerTemplateImportRoute(fastify: FastifyInstance, deps: TemplateCru
 }
 
 /** GET /admin/content/templates/:id/edit — the edit form fragment */
+function fieldObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function stringField(obj: Record<string, unknown>, key: string): string {
+  const value = obj[key];
+  return typeof value === 'string' ? value : '';
+}
+
+function retentionDaysField(obj: Record<string, unknown>): string {
+  const value = obj['days'];
+  return typeof value === 'number' ? String(value) : '';
+}
+
+function editTemplateView(
+  template: Record<string, unknown>,
+  parsedContent: Record<string, unknown>
+): Record<string, unknown> {
+  const consent = fieldObject(parsedContent['consent']);
+  const retention = fieldObject(parsedContent['retention']);
+  return {
+    ...template,
+    ...parsedContent,
+    consentText: stringField(consent, 'text'),
+    consentVersion: stringField(consent, 'version'),
+    retentionDays: retentionDaysField(retention),
+    withdrawalPolicy: stringField(retention, 'withdrawalPolicy'),
+    retentionContact: stringField(retention, 'contact'),
+  };
+}
+
 function registerTemplateEditRoute(fastify: FastifyInstance, deps: TemplateCrudDeps): void {
   const { templateRepo } = deps;
   fastify.get(
@@ -288,7 +341,7 @@ function registerTemplateEditRoute(fastify: FastifyInstance, deps: TemplateCrudD
         const { content: parsedContent, questions } = parseTemplateContent(template.content);
         return reply.view('admin/content/template-edit.njk', {
           isEdit: true,
-          template: { ...template, ...parsedContent },
+          template: editTemplateView(template as unknown as Record<string, unknown>, parsedContent),
           existingQuestions: questions.map((q, i) => ({ text: q, order: i, uid: `uid_${i}` })),
           action: 'edit',
         });
@@ -302,6 +355,15 @@ function registerTemplateEditRoute(fastify: FastifyInstance, deps: TemplateCrudD
 }
 
 /** POST /admin/api/templates/publish — mark a template PUBLISHED */
+function adminPublishFailure(e: unknown, templateId: string): { status: number; body: string } {
+  if (e instanceof TemplatePublishValidationError) {
+    return { status: 422, body: htmlError(e.message) };
+  }
+  const errMsg = e instanceof Error ? e.message : 'Failed to publish template';
+  error('Failed to publish admin template', { error: errMsg, templateId });
+  return { status: 500, body: htmlError(errMsg) };
+}
+
 function registerTemplatePublishRoute(fastify: FastifyInstance, deps: TemplateCrudDeps): void {
   const { templateRepo, guard } = deps;
   fastify.post(
@@ -320,9 +382,8 @@ function registerTemplatePublishRoute(fastify: FastifyInstance, deps: TemplateCr
           .header('HX-Target', '#main-content')
           .send('<div class="text-green-600 text-sm mb-2">已发布</div>');
       } catch (e) {
-        const errMsg = e instanceof Error ? e.message : 'Failed to publish template';
-        error('Failed to publish admin template', { error: errMsg, templateId: id });
-        return reply.status(500).send(htmlError(errMsg));
+        const failure = adminPublishFailure(e, id);
+        return reply.status(failure.status).send(failure.body);
       }
     }
   );

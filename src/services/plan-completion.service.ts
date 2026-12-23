@@ -12,7 +12,12 @@ import type { PlanStatus, PrismaClient } from '../utils/prisma-client.js';
  * set is unfinished — but it can never receive another answer either, so leaving it
  * out left the plan waiting forever on a conversation nobody was having.
  */
-export const TERMINAL_INTERVIEW_STATUSES = ['COMPLETED', 'CANCELLED', 'INTERRUPTED'] as const;
+export const TERMINAL_INTERVIEW_STATUSES = [
+  'COMPLETED',
+  'CANCELLED',
+  'INTERRUPTED',
+  'WITHDRAWN',
+] as const;
 
 /**
  * Plan states the automatic completion may act on. Deliberately narrow: the

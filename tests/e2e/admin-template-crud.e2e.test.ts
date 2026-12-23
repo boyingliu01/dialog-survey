@@ -36,6 +36,8 @@ async function createTemplateViaApi(
         name,
         invitationPrompt: invitationPrompt ?? '您好，欢迎参与测试访谈！',
         questions,
+        consent: { text: '请阅读并同意参与本次访谈', version: '1' },
+        retention: { days: 30, withdrawalPolicy: 'delete', contact: '测试联系人' },
       },
     },
   });

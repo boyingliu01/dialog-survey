@@ -86,7 +86,7 @@ describe('InterviewStateRepository (Integration)', () => {
       expect(fromDb).not.toBeNull();
       expect(fromDb?.userId).toBe(userId);
       expect(fromDb?.templateId).toBe(getTemplateId());
-      expect(fromDb?.status).toBe('PENDING');
+      expect(fromDb?.status).toBe('AWAITING_CONSENT');
       expect(fromDb?.version).toBe(1);
     });
 
@@ -505,7 +505,7 @@ describe('InterviewStateRepository (Integration)', () => {
       const found = await repo.findActiveInterview(userId);
       expect(found).not.toBeNull();
       expect(found?.interviewId).toBe(interviewId);
-      expect(found?.status).toBe('PENDING');
+      expect(found?.status).toBe('AWAITING_CONSENT');
     });
 
     it('should return ACTIVE interview', async () => {
@@ -635,7 +635,7 @@ describe('InterviewStateRepository (Integration)', () => {
       // Step 1: PENDING — should be found by findActiveInterview
       const foundPending = await repo.findActiveInterview(userId);
       expect(foundPending).not.toBeNull();
-      expect(foundPending?.status).toBe('PENDING');
+      expect(foundPending?.status).toBe('AWAITING_CONSENT');
 
       // Step 2: Transition to ACTIVE
       await repo.saveState({

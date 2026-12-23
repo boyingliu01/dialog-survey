@@ -1,9 +1,14 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import * as nodeFs from 'node:fs';
 import { join } from 'node:path';
+import type { WorkBook } from 'xlsx';
+import { ReportsDirectory } from '../utils/artifact-storage.js';
+import { anonymizeExportData } from '../utils/export-anonymizer.js';
 import { info, error as loggerError, warn } from '../utils/logger.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
 import { buildQuestionMap as buildQuestionMapShared } from '../utils/template-content.js';
+import { sharedUserLock } from '../utils/user-lock.js';
+import { GeneratedArtifactService } from './artifact-registry.service.js';
 
 /**
  * PDF and Excel export are low-frequency admin actions, but `playwright` and
@@ -186,6 +191,25 @@ function appendSheet(XLSX: XlsxModule, wb: ExportWorkbook, name: string, rows: u
 /** The subset of the xlsx workbook interface these helpers touch. */
 type ExportWorkbook = Parameters<XlsxModule['utils']['book_append_sheet']>[0];
 
+function ensureReportsDirectory(dir: string): void {
+  try {
+    mkdirSync(dir, { recursive: true });
+  } catch (cause) {
+    throw new Error(`Cannot create reports directory: ${dir}`, { cause });
+  }
+}
+
+function assertExportableInterview<T extends { status: string }>(
+  interview: T | null
+): asserts interview is T {
+  if (!interview) throw new Error('Interview not found');
+  if (interview.status === 'WITHDRAWN') throw new Error('Interview has been withdrawn');
+}
+
+function maybeAnonymize<T>(value: T | null | undefined): T | null {
+  return value ? anonymizeExportData(value) : null;
+}
+
 export class ExportService {
   private readonly reportsDir: string;
 
@@ -201,6 +225,7 @@ export class ExportService {
    * `reports/` is disposable, everything under `assets/` is not.
    */
   private readonly assetsDir: string;
+  private artifactService?: GeneratedArtifactService;
 
   constructor(
     private prisma: PrismaClient,
@@ -209,11 +234,7 @@ export class ExportService {
   ) {
     this.reportsDir = reportsDir ?? process.env['REPORTS_DIR'] ?? './reports';
     this.assetsDir = assetsDir ?? process.env['ASSETS_DIR'] ?? './assets/fonts';
-    try {
-      mkdirSync(this.reportsDir, { recursive: true });
-    } catch (cause) {
-      throw new Error(`Cannot create reports directory: ${this.reportsDir}`, { cause });
-    }
+    ensureReportsDirectory(this.reportsDir);
   }
 
   private findLatestReport(interviewId: string) {
@@ -224,8 +245,50 @@ export class ExportService {
     });
   }
 
+  private async withLockedExport<T extends { userId: string; status: string }>(
+    load: () => Promise<T | null>,
+    run: (interview: T) => Promise<string>
+  ): Promise<string> {
+    const seed = await load();
+    assertExportableInterview(seed);
+    return sharedUserLock.run(seed.userId, async () => {
+      const fresh = await load();
+      assertExportableInterview(fresh);
+      return run(fresh);
+    });
+  }
+
   async exportInterviewToPdf(interviewId: string): Promise<string> {
-    const interview = await this.prisma.interview.findUnique({
+    return this.withLockedExport(
+      () => this.loadPdfInterview(interviewId),
+      async (interview) => this.exportPdfLocked(interviewId, interview)
+    );
+  }
+
+  private async exportPdfLocked(
+    interviewId: string,
+    interview: Awaited<ReturnType<ExportService['loadPdfInterview']>>
+  ): Promise<string> {
+    const report = await this.findLatestReport(interviewId);
+    let inviteeInfo: { name?: string; phone?: string } = {};
+    if (interview?.planId) {
+      const plan = await this.prisma.interviewPlan.findUnique({
+        where: { id: interview.planId },
+        select: { inviteeData: true },
+      });
+      inviteeInfo = loadInviteeInfo(plan?.inviteeData, interview.userId);
+    }
+    assertExportableInterview(interview);
+    const safeInterview = anonymizeExportData(interview);
+    const safeReport = maybeAnonymize(report);
+    const safeInvitee = anonymizeExportData(inviteeInfo);
+    const html = this.renderPdfHtml(safeInterview, safeReport, safeInvitee);
+    const executablePath = process.env['PLAYWRIGHT_EXECUTABLE_PATH'] || undefined;
+    return this.writePdfWithBrowser(html, interviewId, executablePath);
+  }
+
+  private loadPdfInterview(interviewId: string) {
+    return this.prisma.interview.findUnique({
       where: { id: interviewId },
       select: {
         ...EXPORT_INTERVIEW_SELECT,
@@ -236,25 +299,21 @@ export class ExportService {
         },
       },
     });
+  }
 
-    if (!interview) {
-      throw new Error('Interview not found');
+  private artifactWriter(): GeneratedArtifactService {
+    if (!this.artifactService) {
+      this.artifactService = new GeneratedArtifactService(
+        this.prisma,
+        new ReportsDirectory(this.reportsDir)
+      );
     }
+    return this.artifactService;
+  }
 
-    const report = await this.findLatestReport(interviewId);
-
-    let inviteeInfo: { name?: string; phone?: string } = {};
-    if (interview.planId) {
-      const plan = await this.prisma.interviewPlan.findUnique({
-        where: { id: interview.planId },
-        select: { inviteeData: true },
-      });
-      inviteeInfo = loadInviteeInfo(plan?.inviteeData, interview.userId);
-    }
-
-    const html = this.renderPdfHtml(interview, report, inviteeInfo);
-    const executablePath = process.env['PLAYWRIGHT_EXECUTABLE_PATH'] || undefined;
-    return this.writePdfWithBrowser(html, interviewId, executablePath);
+  private usesArtifactRegistry(): boolean {
+    const candidate = this.prisma as unknown as { generatedArtifact?: unknown };
+    return Boolean(candidate.generatedArtifact);
   }
 
   private async writePdfWithBrowser(
@@ -267,47 +326,95 @@ export class ExportService {
     try {
       const page = await browser.newPage();
       await page.setContent(html, { waitUntil: 'networkidle' });
-      const pdfPath = join(this.reportsDir, `interview-${interviewId}.pdf`);
-      await page.pdf({
-        path: pdfPath,
+      if (!this.usesArtifactRegistry()) {
+        const pdfPath = join(this.reportsDir, `interview-${interviewId}.pdf`);
+        await page.pdf({
+          path: pdfPath,
+          format: 'A4',
+          margin: { top: '20mm', bottom: '20mm', left: '15mm', right: '15mm' },
+        });
+        info('PDF exported', { interviewId, path: pdfPath });
+        return pdfPath;
+      }
+      const pdf = await page.pdf({
         format: 'A4',
         margin: { top: '20mm', bottom: '20mm', left: '15mm', right: '15mm' },
       });
-      info('PDF exported', { interviewId, path: pdfPath });
-      return pdfPath;
+      const written = await this.artifactWriter().writeArtifact({
+        interviewId,
+        kind: 'report_pdf',
+        ext: 'pdf',
+        content: pdf,
+      });
+      info('PDF exported', { interviewId, path: written.path });
+      return written.path;
     } finally {
       await browser.close();
     }
   }
 
   async exportInterviewToExcel(interviewId: string): Promise<string> {
-    const interview = await this.prisma.interview.findUnique({
+    return this.withLockedExport(
+      () => this.loadExcelInterview(interviewId),
+      async (interview) => this.exportExcelLocked(interviewId, interview)
+    );
+  }
+
+  private async exportExcelLocked(
+    interviewId: string,
+    interview: Awaited<ReturnType<ExportService['loadExcelInterview']>>
+  ): Promise<string> {
+    assertExportableInterview(interview);
+    const report = await this.findLatestReport(interviewId);
+    const XLSX = await loadXlsx();
+    const wb = XLSX.utils.book_new();
+    const safeInterview = anonymizeExportData(interview);
+    const safeReport = maybeAnonymize(report);
+    const questionMap = this.questionMapForExport(safeInterview);
+    appendSheet(XLSX, wb, '访谈回答', responseRows(safeInterview.responses, questionMap));
+    // The summary sheet only exists when a report does — an empty sheet would
+    // read as "analysis produced nothing", which is different from "not analysed".
+    if (safeReport) appendSheet(XLSX, wb, '报告摘要', summaryRows(safeReport));
+    return this.writeWorkbookFile(interviewId, wb, XLSX);
+  }
+
+  private loadExcelInterview(interviewId: string) {
+    return this.prisma.interview.findUnique({
       where: { id: interviewId },
       select: {
         ...EXPORT_INTERVIEW_SELECT,
         template: { select: { content: true } },
       },
     });
+  }
 
-    if (!interview) {
-      throw new Error('Interview not found');
+  private questionMapForExport(interview: {
+    template?: { content: string } | null;
+  }): Record<string, string> {
+    const content = interview.template?.content;
+    return content ? this.buildQuestionMap(anonymizeExportData(content)) : {};
+  }
+
+  private async writeWorkbookFile(
+    interviewId: string,
+    wb: WorkBook,
+    XLSX: Awaited<ReturnType<typeof loadXlsx>>
+  ): Promise<string> {
+    if (!this.usesArtifactRegistry()) {
+      const xlsxPath = join(this.reportsDir, `interview-${interviewId}.xlsx`);
+      XLSX.writeFile(wb, xlsxPath);
+      info('Excel exported', { interviewId, path: xlsxPath });
+      return xlsxPath;
     }
-
-    const report = await this.findLatestReport(interviewId);
-
-    const XLSX = await loadXlsx();
-    const wb = XLSX.utils.book_new();
-
-    const questionMap = this.buildQuestionMap(interview.template?.content);
-    appendSheet(XLSX, wb, '访谈回答', responseRows(interview.responses, questionMap));
-    // The summary sheet only exists when a report does — an empty sheet would
-    // read as "analysis produced nothing", which is different from "not analysed".
-    if (report) appendSheet(XLSX, wb, '报告摘要', summaryRows(report));
-
-    const xlsxPath = join(this.reportsDir, `interview-${interviewId}.xlsx`);
-    XLSX.writeFile(wb, xlsxPath);
-    info('Excel exported', { interviewId, path: xlsxPath });
-    return xlsxPath;
+    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    const written = await this.artifactWriter().writeArtifact({
+      interviewId,
+      kind: 'report_xlsx',
+      ext: 'xlsx',
+      content: buffer,
+    });
+    info('Excel exported', { interviewId, path: written.path });
+    return written.path;
   }
 
   /**

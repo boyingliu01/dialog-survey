@@ -2,10 +2,13 @@ import { DEFAULT_MAX_FOLLOWUPS } from '../core/types/index.js';
 import { DingTalkClient } from '../integrations/dingtalk/client.js';
 import type { DingTalkStreamClient } from '../integrations/dingtalk/stream-client.js';
 import type { TokenManager } from '../integrations/dingtalk/token-manager.js';
+import { buildConsentSnapshotFromJson } from '../utils/consent-policy.js';
+import { isReservedAnonymousUserId } from '../utils/interview-status.js';
 import { info } from '../utils/logger.js';
 import { maskPhone } from '../utils/pii-anonymizer.js';
 import { SendStatus } from '../utils/prisma-client.js';
 import type { Prisma, PrismaClient } from '../utils/prisma-client.js';
+import { sharedUserLock } from '../utils/user-lock.js';
 import type { InviteeData } from './interview-plan-base.service.js';
 import { InterviewPlanSendService } from './interview-plan-send.service.js';
 import { verifyPhoneToName } from './member-verification.service.js';
@@ -192,8 +195,8 @@ async function assertNoMemberConflict(
   const activeElsewhere = await tx.interview.findFirst({
     where: {
       userId,
-      planId: { not: planId },
       status: { notIn: [...TERMINAL_INTERVIEW_STATUSES] },
+      OR: [{ planId: { not: planId } }, { planId: null }],
     },
     select: { planId: true },
   });
@@ -264,6 +267,29 @@ function invitationBody(planName: string, invitationPrompt: string): string {
 /** Batches can hold hundreds of rows; the default interactive timeout is 5s. */
 const IMPORT_TRANSACTION_TIMEOUT_MS = 30_000;
 
+async function snapshotForTemplate(
+  client: Prisma.TransactionClient,
+  templateId: string
+): Promise<ReturnType<typeof buildConsentSnapshotFromJson>> {
+  const candidate = client as unknown as {
+    template?: { findUnique?: (args: unknown) => Promise<{ content?: string } | null> };
+  };
+  if (typeof candidate.template?.findUnique !== 'function') {
+    return buildConsentSnapshotFromJson(undefined);
+  }
+  const template = await candidate.template.findUnique({
+    where: { id: templateId },
+    select: { content: true },
+  });
+  return buildConsentSnapshotFromJson(template?.content);
+}
+
+function assertNotReservedMember(userId: string): void {
+  if (isReservedAnonymousUserId(userId)) {
+    throw new MemberConflictError('保留的用户标识不可添加为成员');
+  }
+}
+
 /**
  * Create one PENDING interview per imported row and return their ids.
  *
@@ -277,14 +303,18 @@ async function createPendingInterviews(
   planId: string,
   rows: ImportMemberRow[]
 ): Promise<string[]> {
+  const snapshot = await snapshotForTemplate(tx, plan.templateId);
   const ids: string[] = [];
   for (const row of rows) {
+    if (isReservedAnonymousUserId(row.userId)) continue;
     const interview = await tx.interview.create({
       data: {
         userId: row.userId,
         templateId: plan.templateId,
         planId,
-        status: 'PENDING',
+        status: 'AWAITING_CONSENT',
+        consentSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+        consentVersion: snapshot.version,
         maxFollowups: DEFAULT_MAX_FOLLOWUPS,
       },
     });
@@ -362,38 +392,44 @@ export class InterviewPlanService extends InterviewPlanSendService {
   async addMember(planId: string, input: AddMemberInput): Promise<{ interviewId: string }> {
     const { userId, name } = await resolveMemberIdentity(this.dingTalkClient, input);
     const { phone } = input;
+    assertNotReservedMember(userId);
 
-    const interviewId = await this.prisma.$transaction(async (tx) => {
-      const plan = await tx.interviewPlan.findUnique({ where: { id: planId } });
-      if (!plan) throw new PlanNotFoundError(planId);
+    const interviewId = await sharedUserLock.run(userId, () =>
+      this.prisma.$transaction(async (tx) => {
+        const plan = await tx.interviewPlan.findUnique({ where: { id: planId } });
+        if (!plan) throw new PlanNotFoundError(planId);
+        const snapshot = await snapshotForTemplate(tx, plan.templateId);
 
-      await assertNoMemberConflict(tx, planId, userId, phone, plan);
+        await assertNoMemberConflict(tx, planId, userId, phone, plan);
 
-      const interview = await tx.interview.create({
-        data: {
-          userId,
-          templateId: plan.templateId,
-          planId,
-          status: 'PENDING' as const,
-          maxFollowups: DEFAULT_MAX_FOLLOWUPS,
-        },
-      });
-
-      await tx.interviewPlan.update({
-        where: { id: planId },
-        data: {
-          inviteeData: withInvitee(
-            inviteesOf(plan),
+        const interview = await tx.interview.create({
+          data: {
             userId,
-            name,
-            phone
-          ) as unknown as Prisma.InputJsonValue,
-          updatedBy: 'admin',
-        },
-      });
+            templateId: plan.templateId,
+            planId,
+            status: 'AWAITING_CONSENT' as const,
+            consentSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+            consentVersion: snapshot.version,
+            maxFollowups: DEFAULT_MAX_FOLLOWUPS,
+          },
+        });
 
-      return interview.id;
-    });
+        await tx.interviewPlan.update({
+          where: { id: planId },
+          data: {
+            inviteeData: withInvitee(
+              inviteesOf(plan),
+              userId,
+              name,
+              phone
+            ) as unknown as Prisma.InputJsonValue,
+            updatedBy: 'admin',
+          },
+        });
+
+        return interview.id;
+      })
+    );
 
     info('Member added to plan', { planId, userId, interviewId });
     return { interviewId };
@@ -484,7 +520,7 @@ export class InterviewPlanService extends InterviewPlanSendService {
   ): Promise<Array<{ id: string; userId: string }>> {
     const interview = await this.prisma.interview.findUnique({ where: { id: interviewId } });
     if (!interview || interview.planId !== planId) throw new InterviewNotFoundError(interviewId);
-    if (interview.status === 'COMPLETED' || interview.status === 'CANCELLED') return [];
+    if ((TERMINAL_INTERVIEW_STATUSES as readonly string[]).includes(interview.status)) return [];
     return [{ id: interview.id, userId: interview.userId }];
   }
 
@@ -544,20 +580,32 @@ export class InterviewPlanService extends InterviewPlanSendService {
       rows.map((r) => r.userId)
     );
     const newRows = rows.filter((r) => !existingUserIdSet.has(r.userId));
-    const skipped = rows.length - newRows.length;
+    const allowedRows = newRows.filter((r) => !isReservedAnonymousUserId(r.userId));
+    const skipped = rows.length - allowedRows.length;
 
     // Every row was already a member: nothing to create, and no audit entry
     // either, because no state changed.
-    if (newRows.length === 0) return { imported: 0, skipped, interviewIds: [] };
+    if (allowedRows.length === 0) return { imported: 0, skipped, interviewIds: [] };
 
-    const interviewIds = await this.prisma.$transaction(
-      (tx) => writeImportedMembers(tx, { plan, planId, newRows, skipped, totalRows: rows.length }),
-      // A batch can be hundreds of rows; the default 5s interactive timeout is
-      // sized for single-row writes.
-      { timeout: IMPORT_TRANSACTION_TIMEOUT_MS }
+    const interviewIds = await runWithUserLocks(
+      allowedRows.map((r) => r.userId),
+      () =>
+        this.prisma.$transaction(
+          (tx) =>
+            writeImportedMembers(tx, {
+              plan,
+              planId,
+              newRows: allowedRows,
+              skipped,
+              totalRows: rows.length,
+            }),
+          // A batch can be hundreds of rows; the default 5s interactive timeout is
+          // sized for single-row writes.
+          { timeout: IMPORT_TRANSACTION_TIMEOUT_MS }
+        )
     );
 
-    return { imported: newRows.length, skipped, interviewIds };
+    return { imported: allowedRows.length, skipped, interviewIds };
   }
 
   /**
@@ -587,8 +635,8 @@ export class InterviewPlanService extends InterviewPlanSendService {
     const dups = await this.prisma.interview.findMany({
       where: {
         userId: { in: userIds },
-        planId: { not: planId },
         status: { notIn: [...TERMINAL_INTERVIEW_STATUSES] },
+        OR: [{ planId: { not: planId } }, { planId: null }],
       },
       select: { userId: true, planId: true },
     });
@@ -605,6 +653,15 @@ export class InterviewPlanService extends InterviewPlanSendService {
     });
     return new Set(existing.map((e) => e.userId));
   }
+}
+
+async function runWithUserLocks<T>(userIds: string[], fn: () => Promise<T>): Promise<T> {
+  const unique = [...new Set(userIds)].sort();
+  const runAt = (index: number): Promise<T> => {
+    if (index >= unique.length) return fn();
+    return sharedUserLock.run(unique[index], () => runAt(index + 1));
+  };
+  return runAt(0);
 }
 
 export interface ImportMemberRow {

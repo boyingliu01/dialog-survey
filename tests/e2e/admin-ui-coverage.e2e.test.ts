@@ -52,6 +52,8 @@ describe.skipIf(!hasPlaywrightBrowser())(
             invitationPrompt: '您好，欢迎参与 E2E 覆盖测试访谈！',
             questions: ['问题一：请介绍您的工作经历', '问题二：您最大的成就是什么？'],
             closingMessage: '感谢参与！',
+            consent: { text: '请阅读并同意参与本次访谈', version: '1' },
+            retention: { days: 30, withdrawalPolicy: 'delete', contact: '测试联系人' },
           }),
           status,
         },

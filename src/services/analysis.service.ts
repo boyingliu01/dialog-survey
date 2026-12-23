@@ -1,8 +1,9 @@
 import { error, info } from '../utils/logger.js';
-import { anonymizePII } from '../utils/pii-anonymizer.js';
 import type { BatchAnalysisReport } from '../utils/prisma-client.js';
 import type { Prisma, PrismaClient } from '../utils/prisma-client.js';
+import { anonymizeReportFields } from '../utils/report-anonymizer.js';
 import { buildQuestionMap as buildQuestionMapShared } from '../utils/template-content.js';
+import { sharedUserLock } from '../utils/user-lock.js';
 import { recordAnalysisFailure } from './dead-letter.service.js';
 import {
   type Report,
@@ -87,23 +88,6 @@ function wordScore(text: string, words: readonly string[]): number {
   return hits;
 }
 
-/**
- * Scrub PII out of the quotes the model lifted from the interview.
- *
- * Only the quotes are scrubbed: they are verbatim interview text, while label and
- * dimensionId are the model's own summarised words.
- */
-function anonymiseQuotes(dimResult: ReportWithDimensions): ReportWithDimensions {
-  if (!dimResult.dimensionTags) return dimResult;
-  return {
-    ...dimResult,
-    dimensionTags: dimResult.dimensionTags.map((tag) => ({
-      ...tag,
-      quotes: tag.quotes.map((quote: string) => anonymizePII(quote)),
-    })),
-  };
-}
-
 export class AnalysisService {
   private readonly _prisma: PrismaClient;
 
@@ -112,6 +96,16 @@ export class AnalysisService {
   }
 
   async analyzeInterview(interviewId: string): Promise<AnalysisResult> {
+    const initial = await this._prisma.interview.findUnique({
+      where: { id: interviewId },
+      select: { userId: true, status: true },
+    });
+    if (!initial) throw new Error('Interview not found');
+    if (initial.status === 'WITHDRAWN') throw new Error('Interview has been withdrawn');
+    return sharedUserLock.run(initial.userId, () => this.analyzeInterviewLocked(interviewId));
+  }
+
+  private async analyzeInterviewLocked(interviewId: string): Promise<AnalysisResult> {
     const interview = await this._prisma.interview.findUnique({
       where: { id: interviewId },
       include: { responses: true, messages: true, template: true },
@@ -119,6 +113,9 @@ export class AnalysisService {
 
     if (!interview) {
       throw new Error('Interview not found');
+    }
+    if (interview.status === 'WITHDRAWN') {
+      throw new Error('Interview has been withdrawn');
     }
 
     // Build question map from template content: "q0" → actual question text
@@ -132,7 +129,7 @@ export class AnalysisService {
 
     info('Starting interview analysis', { interviewId, topic, qaCount: qaPairs.length });
 
-    const report = await generateReport(interviewId, topic, qaPairs);
+    const report = await generateReport(interviewId, topic, qaPairs, this._prisma);
 
     const metrics = this.calculateMetrics(interview.responses);
 
@@ -143,7 +140,9 @@ export class AnalysisService {
       interview.templateId
     );
 
-    await this.replaceStoredReport(interviewId, report, dimResult);
+    const safeReport = anonymizeReportFields(report);
+    const safeDimResult = anonymizeReportFields(dimResult);
+    await this.replaceStoredReport(interviewId, safeReport, safeDimResult);
 
     info('Analysis completed successfully', {
       interviewId,
@@ -152,7 +151,7 @@ export class AnalysisService {
       recommendationsCount: report.recommendations.length,
     });
 
-    return { interviewId, report, metrics };
+    return { interviewId, report: safeReport, metrics };
   }
 
   /**
@@ -169,10 +168,12 @@ export class AnalysisService {
     report: Report,
     dimResult: ReportWithDimensions
   ): Promise<void> {
+    const safeReport = anonymizeReportFields(report);
+    const safeDimensions = anonymizeReportFields(dimResult);
     const deleted = await this._prisma.analysisReport.deleteMany({ where: { interviewId } });
     info('Deleted old analysis reports', { interviewId, count: deleted.count });
     await this._prisma.analysisReport.create({
-      data: reportRowData(interviewId, report, dimResult),
+      data: reportRowData(interviewId, safeReport, safeDimensions),
     });
   }
 
@@ -206,7 +207,7 @@ export class AnalysisService {
         JSON.stringify(template.dimensions),
         llm
       );
-      return anonymiseQuotes(dimResult);
+      return anonymizeReportFields(dimResult);
     } catch (e) {
       error('Dimension analysis failed', {
         interviewId,

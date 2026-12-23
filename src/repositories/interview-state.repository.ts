@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_MAX_FOLLOWUPS, type InterviewState } from '../core/types/index.js';
+import { type ConsentSnapshot, buildConsentSnapshotFromJson } from '../utils/consent-policy.js';
+import { ACTIVE_INTERVIEW_STATUSES, isReservedAnonymousUserId } from '../utils/interview-status.js';
 import { error, info } from '../utils/logger.js';
 import type { Prisma, PrismaClient } from '../utils/prisma-client.js';
 import { mapInterviewToInterviewState } from './interview-state-mapper.js';
@@ -34,6 +36,68 @@ export interface SaveStateOptions {
   interviewId: string;
   state: InterviewState;
   version: number;
+}
+
+export interface ConsentSnapshotResult {
+  interviewId: string;
+  snapshot: ConsentSnapshot;
+}
+
+export interface AwaitingConsentRow {
+  id: string;
+  userId: string;
+  templateId: string;
+  consentSnapshot: unknown;
+  version: number;
+}
+
+export interface TemplateCapture {
+  id: string;
+  version: number;
+  content: string;
+  status: string;
+  name: string;
+}
+
+export interface CompleteConsentGrantInput {
+  interviewId: string;
+  templateId: string;
+  templateCapture: TemplateCapture | null;
+  snapshotVersion: string;
+  question: string;
+  now: Date;
+}
+
+export interface WithdrawalRow {
+  id: string;
+  status: string;
+  userId: string;
+  templateId: string;
+  consentSnapshot: unknown;
+}
+
+const AUDIT_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
+function compareWithdrawalTargets(
+  a: { id: string; completedAt: Date | null; createdAt: Date },
+  b: { id: string; completedAt: Date | null; createdAt: Date }
+): number {
+  const aTime = (a.completedAt ?? a.createdAt).getTime();
+  const bTime = (b.completedAt ?? b.createdAt).getTime();
+  if (aTime !== bTime) return bTime - aTime;
+  return b.id.localeCompare(a.id);
+}
+
+function templateCaptureDiffers(
+  current: { version: number; content: string; status: string } | null,
+  capture: TemplateCapture
+): boolean {
+  if (!current) return true;
+  return (
+    current.version !== capture.version ||
+    current.content !== capture.content ||
+    current.status !== capture.status
+  );
 }
 
 export interface LoadStateOptions {
@@ -489,16 +553,237 @@ export class InterviewStateRepository {
   }
 
   async createInterview(userId: string, templateId: string): Promise<string> {
+    const created = await this.createInterviewWithSnapshot(userId, templateId);
+    return created.interviewId;
+  }
+
+  async createInterviewWithSnapshot(
+    userId: string,
+    templateId: string
+  ): Promise<ConsentSnapshotResult> {
+    if (isReservedAnonymousUserId(userId)) {
+      throw new Error('Reserved anonymous userId cannot create an interview');
+    }
+    const content = await this.findTemplateContentSafe(templateId);
+    const snapshot = buildConsentSnapshotFromJson(content);
     const interview = await this.prisma.interview.create({
       data: {
         userId,
         templateId,
-        status: 'PENDING',
+        status: 'AWAITING_CONSENT',
+        consentSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+        consentVersion: snapshot.version,
         maxFollowups: DEFAULT_MAX_FOLLOWUPS,
         version: 1,
       },
     });
-    return interview.id;
+    return { interviewId: interview.id, snapshot };
+  }
+
+  private async findTemplateContentSafe(templateId: string): Promise<string | undefined> {
+    const candidate = this.prisma as unknown as {
+      template?: {
+        findUnique?: (args: unknown) => Promise<{ content?: string } | null>;
+      };
+    };
+    if (typeof candidate.template?.findUnique !== 'function') return undefined;
+    const template = await candidate.template.findUnique({
+      where: { id: templateId },
+      select: { content: true },
+    });
+    return template?.content;
+  }
+
+  async findAwaitingConsentInterview(userId: string): Promise<AwaitingConsentRow | null> {
+    return this.prisma.interview.findFirst({
+      where: { userId, status: 'AWAITING_CONSENT' },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        userId: true,
+        templateId: true,
+        consentSnapshot: true,
+        version: true,
+      },
+    });
+  }
+
+  async getTemplateCapture(templateId: string): Promise<TemplateCapture | null> {
+    return this.prisma.template.findUnique({
+      where: { id: templateId },
+      select: { id: true, version: true, content: true, status: true, name: true },
+    });
+  }
+
+  async completeConsentGrant(input: CompleteConsentGrantInput): Promise<{ messageId: string }> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertTemplateUnchanged(tx, input.templateId, input.templateCapture);
+      const updated = await tx.interview.updateMany({
+        where: { id: input.interviewId, status: 'AWAITING_CONSENT' },
+        data: {
+          status: 'ACTIVE',
+          consentAt: input.now,
+          withdrawalRequestedAt: null,
+          currentQuestion: 0,
+          version: { increment: 1 },
+        },
+      });
+      if (updated.count !== 1) throw new Error('Consent state changed before commit');
+      const message = await tx.message.create({
+        data: { interviewId: input.interviewId, role: 'assistant', content: input.question },
+      });
+      await tx.auditLog.create({
+        data: {
+          action: 'CONSENT_GRANTED',
+          entityType: 'Interview',
+          entityId: input.interviewId,
+          userId: null,
+          details: JSON.stringify({ version: input.snapshotVersion }),
+          expiresAt: new Date(input.now.getTime() + AUDIT_TTL_MS),
+        },
+      });
+      return { messageId: message.id };
+    });
+  }
+
+  private async assertTemplateUnchanged(
+    tx: Prisma.TransactionClient,
+    templateId: string,
+    capture: TemplateCapture | null
+  ): Promise<void> {
+    const current = await tx.template.findUnique({
+      where: { id: templateId },
+      select: { version: true, content: true, status: true },
+    });
+    if (!capture) {
+      if (current) throw new Error('Template appeared during consent acceptance');
+      return;
+    }
+    if (templateCaptureDiffers(current, capture)) {
+      throw new Error('Template changed during consent acceptance');
+    }
+  }
+
+  async declineConsent(interviewId: string): Promise<boolean> {
+    const updated = await this.prisma.interview.updateMany({
+      where: { id: interviewId, status: 'AWAITING_CONSENT' },
+      data: {
+        status: 'CANCELLED',
+        consentAt: null,
+        consentVersion: null,
+        withdrawalRequestedAt: null,
+        version: { increment: 1 },
+      },
+    });
+    return updated.count === 1;
+  }
+
+  async findPendingWithdrawal(userId: string): Promise<{ id: string } | null> {
+    return this.prisma.interview.findFirst({
+      where: { userId, withdrawalRequestedAt: { not: null } },
+      select: { id: true },
+    });
+  }
+
+  async clearWithdrawalRequests(userId: string): Promise<number> {
+    const updated = await this.prisma.interview.updateMany({
+      where: { userId, withdrawalRequestedAt: { not: null } },
+      data: { withdrawalRequestedAt: null },
+    });
+    return updated.count;
+  }
+
+  async findWithdrawalTarget(userId: string): Promise<{ id: string } | null> {
+    const active = await this.prisma.interview.findFirst({
+      where: { userId, status: { in: [...ACTIVE_INTERVIEW_STATUSES] } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    if (active) return active;
+    const terminal = await this.prisma.interview.findMany({
+      where: { userId, status: { in: ['COMPLETED', 'INTERRUPTED', 'CANCELLED'] } },
+      select: { id: true, completedAt: true, createdAt: true },
+    });
+    const sorted = [...terminal].sort(compareWithdrawalTargets);
+    return sorted.length > 0 ? { id: sorted[0].id } : null;
+  }
+
+  async setWithdrawalRequest(userId: string, targetId: string, now: Date): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.interview.updateMany({
+        where: { userId, withdrawalRequestedAt: { not: null } },
+        data: { withdrawalRequestedAt: null },
+      });
+      const updated = await tx.interview.updateMany({
+        where: { id: targetId, userId },
+        data: { withdrawalRequestedAt: now },
+      });
+      if (updated.count !== 1) throw new Error('Withdrawal target disappeared');
+    });
+  }
+
+  async findWithdrawalRow(interviewId: string): Promise<WithdrawalRow | null> {
+    return this.prisma.interview.findUnique({
+      where: { id: interviewId },
+      select: {
+        id: true,
+        status: true,
+        userId: true,
+        templateId: true,
+        consentSnapshot: true,
+      },
+    });
+  }
+
+  async confirmWithdrawal(
+    interviewId: string,
+    policy: 'delete' | 'anonymize',
+    anonymized: string,
+    now: Date
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const row = await tx.interview.findUnique({
+        where: { id: interviewId },
+        select: { id: true, status: true },
+      });
+      if (!row || row.status === 'WITHDRAWN')
+        throw new Error('Withdrawal target no longer eligible');
+      await tx.message.deleteMany({ where: { interviewId } });
+      await tx.response.deleteMany({ where: { interviewId } });
+      await tx.analysisReport.deleteMany({ where: { interviewId } });
+      await tx.analysisFailure.deleteMany({ where: { interviewId } });
+      if (policy === 'delete') {
+        await tx.interview.delete({ where: { id: interviewId } });
+      } else {
+        await tx.interview.update({
+          where: { id: interviewId },
+          data: {
+            status: 'WITHDRAWN',
+            withdrawnAt: now,
+            withdrawalRequestedAt: null,
+            userId: anonymized,
+            respondentRating: null,
+            ratingPromptedAt: null,
+            reportPath: null,
+            currentQuestion: 0,
+            followupCount: 0,
+            nudgeCount: 0,
+            sendError: null,
+            version: { increment: 1 },
+          },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          action: 'INTERVIEW_WITHDRAWN',
+          entityType: 'Interview',
+          entityId: interviewId,
+          userId: null,
+          details: JSON.stringify({ policy }),
+          expiresAt: new Date(now.getTime() + AUDIT_TTL_MS),
+        },
+      });
+    });
   }
 
   async getVersion(interviewId: string): Promise<number> {
@@ -513,7 +798,7 @@ export class InterviewStateRepository {
     const interview = await this.prisma.interview.findFirst({
       where: {
         userId,
-        status: { in: ['ACTIVE', 'PROCESSING', 'WAITING', 'PENDING'] },
+        status: { in: [...ACTIVE_INTERVIEW_STATUSES] },
       },
       orderBy: { createdAt: 'desc' },
       include: {

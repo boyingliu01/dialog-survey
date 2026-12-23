@@ -112,6 +112,8 @@ describe('Interview Flow (E2E)', () => {
           invitationPrompt: '欢迎参加测试访谈！',
           questions,
           closingMessage: '感谢您的参与，访谈到此结束！',
+          consent: { text: '请阅读并同意参与本次访谈', version: '1' },
+          retention: { days: 30, withdrawalPolicy: 'delete', contact: '测试联系人' },
         }),
         status: 'PUBLISHED',
       },
@@ -143,20 +145,23 @@ describe('Interview Flow (E2E)', () => {
 
       const userId = 'user_zhangsan';
 
-      // Step 1: First message starts a new interview (goes through planning node)
+      // Step 1: First message creates an interview awaiting consent.
       const result1 = await mockDingtalk.simulateUserMessage(server.prisma, userId, '你好');
       expect(result1.success).toBe(true);
 
       // Find the created interview — retry with backoff to handle async processing
       let interview = await server.prisma.interview.findFirst({
-        where: { userId, status: { in: ['ACTIVE', 'PROCESSING', 'PENDING'] } },
+        where: { userId, status: { in: ['AWAITING_CONSENT', 'ACTIVE', 'PROCESSING', 'PENDING'] } },
       });
       if (!interview) {
         // Give async processing up to 3s to create the interview record
         for (let attempt = 0; attempt < 6; attempt++) {
           await new Promise((r) => setTimeout(r, 500));
           interview = await server.prisma.interview.findFirst({
-            where: { userId, status: { in: ['ACTIVE', 'PROCESSING', 'PENDING'] } },
+            where: {
+              userId,
+              status: { in: ['AWAITING_CONSENT', 'ACTIVE', 'PROCESSING', 'PENDING'] },
+            },
           });
           if (interview) break;
         }
@@ -168,7 +173,11 @@ describe('Interview Flow (E2E)', () => {
         cleanupIds.interviews = [...(cleanupIds.interviews || []), interviewId];
       }
 
-      // Step 2: Answer first question
+      // Step 2: Accept consent -> first question is generated and persisted.
+      const consentResult = await mockDingtalk.simulateUserMessage(server.prisma, userId, '同意');
+      expect(consentResult.success).toBe(true);
+
+      // Step 3: Answer first question
       const result2 = await mockDingtalk.simulateUserMessage(
         server.prisma,
         userId,
@@ -184,7 +193,7 @@ describe('Interview Flow (E2E)', () => {
       );
       expect(result3.success).toBe(true);
 
-      // Step 4: Answer third (last) question → triggers completion path
+      // Step 5: Answer third (last) question → triggers completion path
       const result4 = await mockDingtalk.simulateUserMessage(
         server.prisma,
         userId,

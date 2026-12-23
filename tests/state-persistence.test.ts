@@ -153,13 +153,14 @@ describe('InterviewStateRepository', () => {
 
       expect(id).toBe('new-interview-id');
       expect(mockPrisma.interview.create).toHaveBeenCalledWith({
-        data: {
+        data: expect.objectContaining({
           userId: 'user-1',
           templateId: 'template-1',
-          status: 'PENDING',
+          status: 'AWAITING_CONSENT',
+          consentVersion: '1',
           maxFollowups: 5,
           version: 1,
-        },
+        }),
       });
     });
   });

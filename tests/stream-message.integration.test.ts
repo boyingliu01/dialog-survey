@@ -49,7 +49,7 @@ describe('InterviewStateRepository (Integration)', () => {
   });
 
   describe('createInterview', () => {
-    it('should create interview with PENDING status', async () => {
+    it('should create interview with AWAITING_CONSENT status', async () => {
       const interviewId = await repo.createInterview('user-001', templateId);
       createdIds.interviews.push(interviewId);
 
@@ -61,7 +61,7 @@ describe('InterviewStateRepository (Integration)', () => {
       expect(interview).not.toBeNull();
       expect(interview?.userId).toBe('user-001');
       expect(interview?.templateId).toBe(templateId);
-      expect(interview?.status).toBe('PENDING');
+      expect(interview?.status).toBe('AWAITING_CONSENT');
       expect(interview?.currentQuestion).toBe(0);
       expect(interview?.version).toBe(1);
     });
@@ -265,7 +265,7 @@ describe('InterviewStateRepository (Integration)', () => {
       const interviewId = await repo.createInterview('user-010', templateId);
       createdIds.interviews.push(interviewId);
       let interview = await prisma.interview.findUnique({ where: { id: interviewId } });
-      expect(interview?.status).toBe('PENDING');
+      expect(interview?.status).toBe('AWAITING_CONSENT');
 
       const activeBefore = await repo.findActiveInterview('user-010');
       expect(activeBefore).not.toBeNull();

@@ -1,5 +1,9 @@
 import { type PrismaClient, type Template, TemplateStatus } from '../utils/prisma-client.js';
 import {
+  assertTemplatePublishableContent,
+  templateContentObject,
+} from '../utils/template-publish-validator.js';
+import {
   type TemplateUsageRepository,
   createTemplateUsageRepository,
 } from './template-usage.repository.js';
@@ -99,6 +103,7 @@ export class TemplateRepository {
       status: TemplateStatus;
     }>
   ): Promise<Template> {
+    await this.validateExistingWrite(id, data);
     const updateData = this._buildUpdateData(data);
 
     return this.prisma.template.update({
@@ -162,6 +167,7 @@ export class TemplateRepository {
       status?: string;
     }>
   ): Promise<Template> {
+    await this.validateExistingWrite(id, data);
     const updateData = this._buildUpdateData(data as Record<string, unknown>, {
       incrementVersion: true,
     });
@@ -173,10 +179,29 @@ export class TemplateRepository {
   }
 
   async publish(id: string): Promise<Template> {
+    await this.validateExistingWrite(id, { status: TemplateStatus.PUBLISHED });
     return this.prisma.template.update({
       where: { id },
       data: { status: TemplateStatus.PUBLISHED, updatedAt: new Date() },
     });
+  }
+
+  private async validateExistingWrite(
+    id: string,
+    data: { content?: Record<string, unknown>; status?: string }
+  ): Promise<void> {
+    const existing = await this.findById(id);
+    if (existing) this.assertWriteAllowed(existing, data);
+  }
+
+  private assertWriteAllowed(
+    existing: Template,
+    data: { content?: Record<string, unknown>; status?: string }
+  ): void {
+    const nextStatus = data.status ?? existing.status;
+    if (nextStatus !== TemplateStatus.PUBLISHED) return;
+    const nextContent = data.content ?? templateContentObject(existing.content);
+    assertTemplatePublishableContent(nextContent);
   }
 
   async deleteAndVerify(id: string): Promise<boolean> {

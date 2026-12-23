@@ -362,7 +362,7 @@ describe('Batch Import API', () => {
         // Verify DB state
         const interviews = await prisma.interview.findMany({ where: { planId: planId as string } });
         expect(interviews.length).toBe(2);
-        expect(interviews[0].status).toBe('PENDING');
+        expect(interviews[0].status).toBe('AWAITING_CONSENT');
 
         // Verify inviteeData
         const plan = await prisma.interviewPlan.findUnique({ where: { id: planId as string } });

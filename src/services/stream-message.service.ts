@@ -1,12 +1,36 @@
 import { runInterviewGraph } from '../core/graph.js';
 import type { GraphResult } from '../core/graph.js';
+import { buildFirstQuestionMessageFromCapture } from '../core/nodes/planning.js';
 import { DEFAULT_MAX_FOLLOWUPS, type InterviewState } from '../core/types/index.js';
-import { InterviewStateRepository } from '../repositories/interview-state.repository.js';
+import {
+  type AwaitingConsentRow,
+  InterviewStateRepository,
+  type TemplateCapture,
+} from '../repositories/interview-state.repository.js';
 import { TemplateRepository } from '../repositories/template.repository.js';
+import {
+  ACCEPT_RE,
+  CONSENT_CANCELLED_REPLY,
+  type ConsentSnapshot,
+  DECLINE_RE,
+  WITHDRAW_CONFIRM_NONE_REPLY,
+  WITHDRAW_CONFIRM_RE,
+  WITHDRAW_NONE_REPLY,
+  WITHDRAW_PENDING_CLEANUP_REPLY,
+  WITHDRAW_REQUEST_RE,
+  WITHDRAW_REQUEST_REPLY,
+  WITHDRAW_SUCCESS_REPLY,
+  composeConsentPrompt,
+  matchesControlPattern,
+  resolveSnapshotForInterview,
+} from '../utils/consent-policy.js';
 import { positiveEnvInt } from '../utils/env-number.js';
+import { anonymizedUserId, isReservedAnonymousUserId } from '../utils/interview-status.js';
 import { error, info, warn } from '../utils/logger.js';
 import type { PrismaClient } from '../utils/prisma-client.js';
 import { StreamMessageDedupCache, admitStreamMessage } from '../utils/stream-message-dedup.js';
+import { sharedRetentionMutex, sharedUserLock } from '../utils/user-lock.js';
+import { GeneratedArtifactService } from './artifact-registry.service.js';
 
 /** Module-level factory for the dedup cache, kept outside the service class body. */
 export function createStreamMessageDedupCache(): StreamMessageDedupCache {
@@ -30,6 +54,13 @@ export type {
 } from '../utils/stream-message-utils.js';
 
 const MAX_RETRIES = 3;
+
+type DeferredOutcome = { deferred: () => Promise<ProcessResult> };
+type PreTurnOutcome = ProcessResult | DeferredOutcome;
+
+function isDeferredOutcome(value: PreTurnOutcome | null): value is DeferredOutcome {
+  return Boolean(value && 'deferred' in value && typeof value.deferred === 'function');
+}
 
 /**
  * Log how much pending data a lost turn takes with it, once retries are exhausted.
@@ -264,7 +295,6 @@ function deliveryMessageId(messageId: string | undefined): { messageId?: string 
   return messageId === undefined ? {} : { messageId };
 }
 
-type TurnReply = { success: boolean; response?: string; error?: string };
 type TurnContext = {
   state: InterviewState;
   nextState: InterviewState;
@@ -275,7 +305,6 @@ type TurnContext = {
 
 export class StreamMessageService {
   private repo: InterviewStateRepository;
-  private userLocks = new Map<string, Promise<void>>();
   private readonly dedupCache: StreamMessageDedupCache;
   private readonly gateDeps: TurnGateDeps;
 
@@ -320,23 +349,7 @@ export class StreamMessageService {
    * type-checked before anything else runs.
    */
   private async withUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
-    const previous = this.userLocks.get(userId) ?? Promise.resolve();
-
-    let release: (() => void) | undefined;
-    const lock = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-
-    const current = previous.then(async () => {
-      try {
-        return await fn();
-      } finally {
-        release?.();
-      }
-    });
-
-    this.userLocks.set(userId, lock);
-    return current;
+    return sharedUserLock.run(userId, fn);
   }
 
   async sendReply(sessionWebhook: string, content: string): Promise<boolean> {
@@ -357,7 +370,7 @@ export class StreamMessageService {
     const { parsed } = accepted;
 
     // H-6: Per-user mutex to serialize concurrent messages
-    return this.withUserLock(parsed.userId, () =>
+    const outcome = await this.withUserLock(parsed.userId, () =>
       this.processMessageInternal(
         parsed as ReturnType<typeof parseStreamMessage> & {
           userId: string;
@@ -370,6 +383,8 @@ export class StreamMessageService {
         prisma
       )
     );
+    if (isDeferredOutcome(outcome)) return outcome.deferred();
+    return outcome;
   }
 
   private async processMessageInternal(
@@ -377,8 +392,8 @@ export class StreamMessageService {
     message: { data: string; headers: { messageId: string } },
     retryCount: number,
     prisma?: PrismaClient
-  ): Promise<{ success: boolean; response?: string; error?: string }> {
-    const preTurnHandled = await this.handlePreTurn(parsed);
+  ): Promise<PreTurnOutcome> {
+    const preTurnHandled = await this.handlePreTurn(parsed, prisma);
     if (preTurnHandled) return preTurnHandled;
 
     const opened = await this.openTurnState(parsed, prisma);
@@ -418,7 +433,7 @@ export class StreamMessageService {
     context: TurnContext,
     prisma: PrismaClient | undefined,
     retryCount: number
-  ): Promise<TurnReply> {
+  ): Promise<PreTurnOutcome> {
     let assistantMessageId: string | undefined;
     try {
       const saved = await this.repo.saveFullState(
@@ -525,7 +540,7 @@ export class StreamMessageService {
     },
     prisma: PrismaClient | undefined,
     retryCount: number
-  ): Promise<{ success: boolean; response?: string; error?: string }> {
+  ): Promise<PreTurnOutcome> {
     const { state, parsed, message } = request;
     const errorMsg = err instanceof Error ? err.message : 'Unknown error';
 
@@ -558,7 +573,7 @@ export class StreamMessageService {
     message: { data: string; headers: { messageId: string } },
     retryCount: number,
     prisma?: PrismaClient
-  ): Promise<ProcessResult | null> {
+  ): Promise<PreTurnOutcome | null> {
     info('Retrying due to version conflict', {
       userId: parsed.userId,
       retryCount: retryCount + 1,
@@ -593,7 +608,7 @@ export class StreamMessageService {
     state: InterviewState,
     retryCount: number,
     prisma?: PrismaClient
-  ): Promise<{ success: boolean; response?: string; error?: string }> {
+  ): Promise<PreTurnOutcome> {
     const parsed = parseStreamMessage(message as StreamMessage);
     if (!parsed) {
       return { success: false, error: 'Invalid message format' };
@@ -635,7 +650,7 @@ export class StreamMessageService {
       retryCount: number;
     },
     prisma?: PrismaClient
-  ): Promise<ProcessResult> {
+  ): Promise<PreTurnOutcome> {
     const errorMsg = err instanceof Error ? err.message : 'Unknown error';
     const { message, parsed, graphResult, state, retryCount } = ctx;
 
@@ -694,12 +709,33 @@ export class StreamMessageService {
    * in priority order: judge registration (existing behaviour), then a pure
    * respondent rating for the latest prompted COMPLETED interview.
    */
-  private async handlePreTurn(parsed: {
-    userId: string;
-    content: string;
-    messageId?: string;
-    sessionWebhook?: string;
-  }): Promise<{ success: boolean; response?: string; error?: string } | null> {
+  private async handlePreTurn(
+    parsed: {
+      userId: string;
+      content: string;
+      messageId?: string;
+      sessionWebhook?: string;
+    },
+    prisma?: PrismaClient
+  ): Promise<PreTurnOutcome | null> {
+    if (isReservedAnonymousUserId(parsed.userId)) {
+      return { success: false, error: '该用户标识为系统保留，无法处理消息' };
+    }
+    if (!this.supportsConsentFlow()) return this.handleLegacyPreTurn(parsed);
+    const pendingCleared = await this.clearPendingOnNonConfirm(parsed);
+    if (pendingCleared) return pendingCleared;
+    return this.dispatchPreTurn(parsed, prisma);
+  }
+
+  private async dispatchPreTurn(
+    parsed: {
+      userId: string;
+      content: string;
+      messageId?: string;
+      sessionWebhook?: string;
+    },
+    prisma?: PrismaClient
+  ): Promise<PreTurnOutcome | null> {
     // A judge sending the registration keyword is recorded (userId) and acknowledged
     // without opening an interview, so registration cannot be mistaken for an answer.
     const registered = await handleRegistration(parsed, {
@@ -708,7 +744,294 @@ export class StreamMessageService {
         this.finishWithReply(webhook, response, interviewId),
     });
     if (registered) return registered;
+    const withdrawal = await this.tryWithdrawalControl(parsed, prisma);
+    if (withdrawal) return withdrawal;
+    const rated = await this.tryRespondentRating(parsed);
+    if (rated) return rated;
+    return this.tryConsentControl(parsed);
+  }
+
+  private async handleLegacyPreTurn(parsed: {
+    userId: string;
+    content: string;
+    messageId?: string;
+    sessionWebhook?: string;
+  }): Promise<PreTurnOutcome | null> {
+    const registered = await handleRegistration(parsed, {
+      append: appendRegistration,
+      finishWithReply: (webhook, response, interviewId) =>
+        this.finishWithReply(webhook, response, interviewId),
+    });
+    if (registered) return registered;
     return this.tryRespondentRating(parsed);
+  }
+
+  private supportsConsentFlow(): boolean {
+    const candidate = this.repo as unknown as Record<string, unknown>;
+    const methods = [
+      'findPendingWithdrawal',
+      'findAwaitingConsentInterview',
+      'createInterviewWithSnapshot',
+      'completeConsentGrant',
+      'confirmWithdrawal',
+      'findWithdrawalTarget',
+    ];
+    return methods.every((method) => typeof candidate[method] === 'function');
+  }
+
+  private async clearPendingOnNonConfirm(parsed: {
+    userId: string;
+    content: string;
+  }): Promise<ProcessResult | null> {
+    const pending = await this.repo.findPendingWithdrawal(parsed.userId);
+    if (!pending || matchesControlPattern(WITHDRAW_CONFIRM_RE, parsed.content)) return null;
+    try {
+      await this.repo.clearWithdrawalRequests(parsed.userId);
+      return null;
+    } catch (err) {
+      error('Failed to clear pending withdrawal request', {
+        userId: parsed.userId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return { success: false, error: '清除待确认撤回请求失败' };
+    }
+  }
+
+  private async tryWithdrawalControl(
+    parsed: { userId: string; content: string; sessionWebhook?: string },
+    prisma?: PrismaClient
+  ): Promise<PreTurnOutcome | null> {
+    if (matchesControlPattern(WITHDRAW_CONFIRM_RE, parsed.content)) {
+      return this.handleWithdrawalConfirm(parsed, prisma);
+    }
+    if (!matchesControlPattern(WITHDRAW_REQUEST_RE, parsed.content)) return null;
+    return this.handleWithdrawalRequest(parsed);
+  }
+
+  private async handleWithdrawalRequest(parsed: {
+    userId: string;
+    sessionWebhook?: string;
+  }): Promise<PreTurnOutcome> {
+    const target = await this.repo.findWithdrawalTarget(parsed.userId);
+    if (!target) return this.replyControl(parsed, WITHDRAW_NONE_REPLY);
+    try {
+      await this.repo.setWithdrawalRequest(parsed.userId, target.id, new Date());
+    } catch (err) {
+      error('Failed to set withdrawal request', {
+        userId: parsed.userId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return { success: false, error: '设置撤回请求失败' };
+    }
+    return this.replyControl(parsed, WITHDRAW_REQUEST_REPLY);
+  }
+
+  private async handleWithdrawalConfirm(
+    parsed: { userId: string; sessionWebhook?: string },
+    prisma?: PrismaClient
+  ): Promise<PreTurnOutcome> {
+    const pending = await this.repo.findPendingWithdrawal(parsed.userId);
+    if (!pending) return this.replyControl(parsed, WITHDRAW_CONFIRM_NONE_REPLY);
+    const row = await this.repo.findWithdrawalRow(pending.id);
+    if (!row) return { success: false, error: '撤回目标不存在' };
+    const resolved = await this.resolveConsentForRow(row);
+    if (!resolved) {
+      return { success: false, error: '同意快照损坏，无法撤回，请联系管理员修复' };
+    }
+    const failed = await this.performWithdrawal(row.id, resolved.snapshot.withdrawalPolicy);
+    if (failed) return failed;
+    const interviewId = row.id;
+    return {
+      deferred: () => this.finishWithdrawalCleanup(parsed, interviewId, prisma),
+    };
+  }
+
+  private async performWithdrawal(
+    interviewId: string,
+    policy: 'delete' | 'anonymize'
+  ): Promise<ProcessResult | null> {
+    try {
+      await this.repo.confirmWithdrawal(interviewId, policy, anonymizedUserId(), new Date());
+      return null;
+    } catch (err) {
+      error('Withdrawal transaction failed', {
+        interviewId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return { success: false, error: '撤回失败，请稍后重试' };
+    }
+  }
+
+  private async resolveConsentForRow(row: {
+    id: string;
+    templateId: string;
+    consentSnapshot: unknown;
+  }): Promise<{ snapshot: ConsentSnapshot; capture: TemplateCapture | null } | null> {
+    const capture = await this.repo.getTemplateCapture(row.templateId);
+    try {
+      const snapshot = resolveSnapshotForInterview(row.consentSnapshot, capture?.content);
+      return { snapshot, capture };
+    } catch (err) {
+      error('Invalid consent snapshot blocks operation', {
+        interviewId: row.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
+  }
+
+  private async finishWithdrawalCleanup(
+    parsed: { sessionWebhook?: string },
+    interviewId: string,
+    prisma?: PrismaClient
+  ): Promise<ProcessResult> {
+    let clean = true;
+    if (prisma) {
+      try {
+        await sharedRetentionMutex.runExclusive(async () => {
+          const artifacts = new GeneratedArtifactService(prisma);
+          const adopted = await artifacts.adoptLegacyArtifacts();
+          const cleaned = await artifacts.cleanupArtifactsForInterview(interviewId);
+          if (adopted.failed > 0 || cleaned.failed > 0) clean = false;
+        });
+      } catch (err) {
+        clean = false;
+        error('Post-withdrawal artifact cleanup failed', {
+          interviewId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    return this.replyControl(
+      parsed,
+      clean ? WITHDRAW_SUCCESS_REPLY : WITHDRAW_PENDING_CLEANUP_REPLY
+    );
+  }
+
+  private async replyControl(
+    parsed: { sessionWebhook?: string },
+    text: string
+  ): Promise<ProcessResult> {
+    if (parsed.sessionWebhook) {
+      try {
+        await this.sendReply(parsed.sessionWebhook, text);
+      } catch {
+        // Control replies are transport-only; a send failure is ignored.
+      }
+    }
+    return { success: true, response: text };
+  }
+
+  private async tryConsentControl(parsed: {
+    userId: string;
+    content: string;
+    sessionWebhook?: string;
+  }): Promise<PreTurnOutcome | null> {
+    const active = await this.repo.findActiveInterview(parsed.userId);
+    if (active)
+      return active.status === 'AWAITING_CONSENT' ? this.handleActiveConsent(parsed) : null;
+    return this.handleNewConsent(parsed);
+  }
+
+  private async handleNewConsent(parsed: {
+    userId: string;
+    content: string;
+    sessionWebhook?: string;
+  }): Promise<PreTurnOutcome> {
+    const cooldown = await streamTurnGatekeeper.checkRestartCooldown(parsed, this.gateDeps);
+    if (cooldown) return cooldown;
+    const templateId = await this.resolveDefaultTemplateId();
+    try {
+      const created = await this.repo.createInterviewWithSnapshot(parsed.userId, templateId);
+      return this.replyControl(parsed, composeConsentPrompt(created.snapshot));
+    } catch (err) {
+      error('Failed to create interview awaiting consent', {
+        userId: parsed.userId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return { success: false, error: '创建访谈失败，请稍后重试' };
+    }
+  }
+
+  private async handleActiveConsent(parsed: {
+    userId: string;
+    content: string;
+    sessionWebhook?: string;
+  }): Promise<PreTurnOutcome> {
+    const row = await this.repo.findAwaitingConsentInterview(parsed.userId);
+    if (!row) return { success: false, error: '待同意访谈不存在' };
+    const resolved = await this.resolveConsentForRow(row);
+    if (!resolved) {
+      return { success: false, error: '同意快照损坏，无法继续，请联系管理员修复' };
+    }
+    if (matchesControlPattern(ACCEPT_RE, parsed.content)) {
+      return this.acceptConsent(parsed, row, resolved.capture, resolved.snapshot);
+    }
+    if (matchesControlPattern(DECLINE_RE, parsed.content)) {
+      return this.declineConsent(parsed, row.id);
+    }
+    return this.replyControl(parsed, composeConsentPrompt(resolved.snapshot));
+  }
+
+  private async acceptConsent(
+    parsed: { userId: string; sessionWebhook?: string },
+    row: AwaitingConsentRow,
+    capture: TemplateCapture | null,
+    snapshot: ConsentSnapshot
+  ): Promise<ProcessResult> {
+    let question: string;
+    try {
+      question = await buildFirstQuestionMessageFromCapture(capture?.content, capture?.name);
+    } catch (err) {
+      error('First question generation failed before consent commit', {
+        interviewId: row.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return { success: false, error: '生成首题失败，请稍后重试' };
+    }
+    let messageId: string;
+    try {
+      const committed = await this.repo.completeConsentGrant({
+        interviewId: row.id,
+        templateId: row.templateId,
+        templateCapture: capture,
+        snapshotVersion: snapshot.version,
+        question,
+        now: new Date(),
+      });
+      messageId = committed.messageId;
+    } catch (err) {
+      error('Consent grant transaction failed', {
+        interviewId: row.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return { success: false, error: '同意处理失败，请稍后重试' };
+    }
+    await deliverAndRecord(this.repo, {
+      sessionWebhook: parsed.sessionWebhook,
+      response: question,
+      interviewId: row.id,
+      messageId,
+      send: (webhook, content) => this.sendReply(webhook, content),
+    });
+    return { success: true, response: question };
+  }
+
+  private async declineConsent(
+    parsed: { sessionWebhook?: string },
+    interviewId: string
+  ): Promise<ProcessResult> {
+    try {
+      const ok = await this.repo.declineConsent(interviewId);
+      if (!ok) return { success: false, error: '拒绝同意处理失败' };
+    } catch (err) {
+      error('Consent decline failed', {
+        interviewId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return { success: false, error: '拒绝同意处理失败' };
+    }
+    return this.replyControl(parsed, CONSENT_CANCELLED_REPLY);
   }
 
   /**

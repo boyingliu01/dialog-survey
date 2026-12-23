@@ -83,9 +83,11 @@ const ALL_STATUSES = [
   'PENDING',
   'ACTIVE',
   'WAITING',
+  'AWAITING_CONSENT',
   'COMPLETED',
   'CANCELLED',
   'INTERRUPTED',
+  'WITHDRAWN',
 ] as const;
 
 /** Minutes between two instants, or null when either is missing. */
