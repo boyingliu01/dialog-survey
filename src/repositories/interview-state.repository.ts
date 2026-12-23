@@ -312,6 +312,7 @@ export class InterviewStateRepository {
             currentQuestion: state.currentQuestion,
             followupCount: state.followupCount,
             maxFollowups: state.maxFollowups,
+            nudgeCount: state.nudgeCount,
             version: { increment: 1 },
             messages: {
               deleteMany: { interviewId },

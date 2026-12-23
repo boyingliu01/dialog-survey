@@ -126,6 +126,7 @@ describe('InterviewStateRepository', () => {
           currentQuestion: 2,
           followupCount: 1,
           maxFollowups: 5,
+          nudgeCount: 0,
           version: { increment: 1 },
           messages: {
             deleteMany: { interviewId: 'interview-123' },
@@ -149,6 +150,22 @@ describe('InterviewStateRepository', () => {
       expect(err).toBeInstanceOf(StatePersistenceError);
       expect(err.code).toBe('TRANSACTION_ERROR');
       expect(err.retryable).toBe(false);
+    });
+
+    it('should persist nudgeCount so the nudge cap survives a reload (issue #232)', async () => {
+      mockPrisma.interview.findUnique.mockResolvedValue(mockInterview);
+      mockPrisma.interview.update.mockResolvedValue({ ...mockInterview, version: 6 });
+
+      await repository.saveState({
+        interviewId: 'interview-123',
+        state: makeState({ nudgeCount: 2 }),
+        version: 5,
+      });
+
+      const updateArg = mockPrisma.interview.update.mock.calls.at(-1)?.[0] as
+        | { data?: { nudgeCount?: number } }
+        | undefined;
+      expect(updateArg?.data?.nudgeCount).toBe(2);
     });
 
     it('should throw VERSION_CONFLICT when version mismatches', async () => {
