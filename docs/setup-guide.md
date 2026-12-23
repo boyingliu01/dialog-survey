@@ -168,6 +168,8 @@ ADMIN_USERNAME=admin
 ADMIN_PASSWORD_HASH=
 SESSION_SECRET=
 SESSION_SALT=
+# 受访者导入预览令牌专用密钥（至少 32 字符），生成方法同 SESSION_SECRET
+PREVIEW_TOKEN_SECRET=
 
 # Report Configuration
 REPORTS_DIR=./reports

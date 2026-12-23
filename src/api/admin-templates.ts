@@ -4,6 +4,7 @@ import { registerPlanPageRoutes } from './admin/plans.js';
 import { registerReportRoutes } from './admin/reports.js';
 import type { AdminRoutesDeps } from './admin/shared.js';
 import { registerTemplateCrudRoutes } from './admin/templates.js';
+import { registerDingTalkDirectoryRoutes } from './dingtalk-directory.js';
 
 export type { AdminRoutesDeps };
 
@@ -36,4 +37,5 @@ export async function adminTemplatesRoutes(
   await registerTemplateCrudRoutes(fastify, opts);
   await registerPlanPageRoutes(fastify, opts);
   await registerReportRoutes(fastify, opts);
+  registerDingTalkDirectoryRoutes(fastify);
 }

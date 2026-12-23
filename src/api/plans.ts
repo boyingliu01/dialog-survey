@@ -1,4 +1,5 @@
 import type { FastifyInstance, preHandlerAsyncHookHandler } from 'fastify';
+import type { DirectoryProvider } from '../integrations/directory.js';
 import { createAdminMutationGuard } from '../middleware/admin-csrf.js';
 import type { InterviewPlanRepository } from '../repositories/interview-plan.repository.js';
 import type { InterviewPlanService } from '../services/interview-plan.service.js';
@@ -6,9 +7,10 @@ import { isAdminApiKey } from './plan-guard.js';
 import { registerPlanImportRoutes } from './plan-import.js';
 import { registerPlanMemberRoutes } from './plan-members.js';
 import { registerPlanActionRoutes, registerPlanCrudRoutes } from './plan-routes.js';
+import { registerRespondentImportRoutes } from './respondent-import.js';
 
 const administrativePlanPostPattern =
-  /^\/api\/plans\/[^/?]+\/(?:send|pause|resume|cancel|remind|members|import-(?:preview|commit)|interviews\/[^/?]+\/send)(?:\?.*)?$/;
+  /^\/api\/plans\/[^/?]+\/(?:send|pause|resume|cancel|remind|members|import-(?:preview|commit)|respondents\/(?:resolve|commit)|interviews\/[^/?]+\/send)(?:\?.*)?$/;
 const administrativePlanDeletePattern = /^\/api\/plans\/[^/?]+\/members\/[^/?]+(?:\?.*)?$/;
 
 /**
@@ -51,6 +53,7 @@ export async function interviewPlanRoutes(
   opts: {
     interviewPlanService: InterviewPlanService;
     interviewPlanRepo: InterviewPlanRepository;
+    directoryProvider?: DirectoryProvider | undefined;
   }
 ) {
   const planService = opts.interviewPlanService;
@@ -67,5 +70,11 @@ export async function interviewPlanRoutes(
     planService,
     interviewPlanRepo: opts.interviewPlanRepo,
     browserPlanMutationGuard,
+  });
+  registerRespondentImportRoutes(fastify, {
+    planService,
+    interviewPlanRepo: opts.interviewPlanRepo,
+    browserPlanMutationGuard,
+    directoryProvider: opts.directoryProvider,
   });
 }
