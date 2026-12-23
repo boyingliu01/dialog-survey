@@ -324,18 +324,18 @@ async function writeImportedMembers(
   // from a stale snapshot (it would erase the other transaction's entry).
   if (imported === 0) return { imported, skipped, interviewIds: [] };
 
-  // The invitee list is the plan's own record of who was invited, and it is
-  // rebuilt from what is ALREADY there plus the new rows — never from the rows
-  // alone, or a second import would erase the first one's names.
-  await tx.interviewPlan.update({
-    where: { id: planId },
-    data: {
-      inviteeData: [
-        ...inviteesOf(plan),
-        ...createdRows.map(inviteeRowOf),
-      ] as unknown as Prisma.InputJsonValue,
-    },
-  });
+  // The invitee list is the plan's own record of who was invited. Merge the new
+  // entries atomically in SQL (`jsonb || jsonb`) instead of writing a value
+  // derived from an earlier read: PostgreSQL re-reads the row under a row lock,
+  // so two concurrent imports of DISJOINT members both survive.
+  const appended = JSON.stringify(createdRows.map(inviteeRowOf));
+  await tx.$executeRaw`
+    UPDATE "InterviewPlan"
+    SET "inviteeData" = (
+      COALESCE("inviteeData"::jsonb, '[]'::jsonb) || ${appended}::jsonb
+    )
+    WHERE "id" = ${planId}
+  `;
 
   await tx.auditLog.create({
     data: {

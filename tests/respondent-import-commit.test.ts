@@ -55,4 +55,19 @@ describe('atomic respondent import', () => {
     const again = await service.importMembers(planId, [{ userId, dingtalkName: '张三' }]);
     expect(again).toEqual({ imported: 0, skipped: 1, interviewIds: [] });
   });
+
+  it('preserves both batches when two concurrent imports add disjoint users', async () => {
+    const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const u1 = `u-disjoint-a-${suffix}`;
+    const u2 = `u-disjoint-b-${suffix}`;
+    const [a, b] = await Promise.all([
+      service.importMembers(planId, [{ userId: u1, dingtalkName: 'A' }]),
+      service.importMembers(planId, [{ userId: u2, dingtalkName: 'B' }]),
+    ]);
+    expect(a.imported + b.imported).toBe(2);
+    const plan = await prisma.interviewPlan.findUnique({ where: { id: planId } });
+    const invitees = (plan?.inviteeData ?? []) as Array<Record<string, unknown>>;
+    expect(invitees.find((e) => e['userId'] === u1)).toEqual({ userId: u1, name: 'A' });
+    expect(invitees.find((e) => e['userId'] === u2)).toEqual({ userId: u2, name: 'B' });
+  });
 });
