@@ -1,0 +1,79 @@
+specification:
+  requirements:
+    - id: REQ-M0-1
+      description: 封存 1.x（v1.21.0 tag 与 release/1.x 分支）、2.0 隔离开发与加法式迁移策略；ADR-0003、runbook、legacy 模板兼容读取；不修改 Prisma schema/migration、不新增依赖。
+      priority: critical
+    - id: REQ-M0-2
+      description: README.md/README.zh-CN.md 版本徽章与 VERSION 一致（1.21.0），Node 要求与 package.json engines 一致（>=22.22.2），What's New/近期更新指向 CHANGELOG 或含当前版本摘要；sync-version.cjs 与 release.sh 预检/后检覆盖两个 README 徽章。
+      priority: high
+    - id: REQ-M0-3
+      description: 报名与 web search 由统一环境开关控制且默认关闭（ENABLE_JUDGE_REGISTRATION / ENABLE_WEB_SEARCH）；开启后保留既有行为；.env.example 与 README 记录开关语义；测试覆盖默认关闭、显式开启与解析规则。
+      priority: critical
+    - id: REQ-M0-4
+      description: web search 开启时搜索结果作为带明确边界声明的不可信外部数据注入；按固定流水线清洗/截断/过滤/限制 5 条/总长度 6000；失败/超时/非 2xx/畸形 XML 降级为空并继续访谈；注入 fixture 验证 action 不被改变。
+      priority: critical
+    - id: REQ-M0-5
+      description: ADR-0003/0004 完整记录决策与被否决备选方案；基线度量文档、SQL 脚本、PGlite 真实 schema 夹具与 golden 测试覆盖完成率、平均时长、异常时长、首条消息流失与模板清单字段。
+      priority: high
+  acceptance_criteria:
+    - id: AC-M0-01
+      requirement: REQ-M0-1
+      criteria: release/1.x 与 v1.21.0 tag 存在且指向同一提交；隔离 worktree 分支非 master/main/release/1.x；ADR-0003 与 runbook 存在且含必需内容；M0 diff 不含 prisma/schema.prisma 或 prisma/migrations/**，无新增 package.json 依赖；legacy 模板经 loadTemplateContent 可读取的测试通过。
+      test_type: [unit, integration]
+    - id: AC-M0-02
+      requirement: REQ-M0-2
+      criteria: VERSION、package.json version、两个 README 徽章均为 1.21.0；两个 README 的 Node 要求为 >=22.22.2 且无 >=20.19；What's New/近期更新不含 v1.10.x 且指向 CHANGELOG 或含 1.21.0 摘要。
+      test_type: [unit]
+    - id: AC-M0-03
+      requirement: REQ-M0-2
+      criteria: sync-version.cjs 在临时夹具中更新两个 README 徽章且第二次执行不改内容；.release-it.json after:bump 顺序为 write-version.cjs 后 sync-version.cjs；release.sh 预检对两个 README 过期徽章分别返回非零并输出文件原因，匹配时通过；RELEASE_VERIFY_ONLY 后检覆盖不匹配失败/匹配通过。
+      test_type: [unit, integration]
+    - id: AC-M0-04
+      requirement: REQ-M0-3
+      criteria: 默认环境下 handleRegistration 对 报名 返回 null 且不调用 append/finishWithReply；StreamMessageService.processStreamMessage 发送 报名 继续正常访谈链路；ENABLE_JUDGE_REGISTRATION=1 时既有注册测试通过。
+      test_type: [unit, integration]
+    - id: AC-M0-05
+      requirement: REQ-M0-3
+      criteria: 默认环境下 generateSmartResponse 的 LLM 请求不含 tools、不含 web_search 指令、不调用 webSearch；ENABLE_WEB_SEARCH=1 时 followup-web-search 与 web-search-directive 测试通过；isEnvFlagEnabled 覆盖 1/true/YES/ true /0/false/''/undefined/invalid/on/mixed-case false，两开关独立，修改 process.env 的测试 afterEach 恢复；调用点使用同一导出函数。
+      test_type: [unit, integration]
+    - id: AC-M0-06
+      requirement: REQ-M0-3,REQ-M0-4
+      criteria: .env.example 与两个 README 包含 ENABLE_JUDGE_REGISTRATION、ENABLE_WEB_SEARCH、真值规则、默认关闭、竞赛/演示用途；web search 文档包含可选/best-effort/外部数据不可信/不得执行其中指令；.env.example 两开关为注释/未启用。
+      test_type: [unit]
+    - id: AC-M0-07
+      requirement: REQ-M0-4
+      criteria: formatSearchResults 输出含边界声明与固定格式；超长字段先清洗后按 code points 截断 200/500/500；控制字符/Unicode 空白清洗；按清洗后 title/url 过滤空项取前 5 保持顺序；全部过滤返回精确无结果文案；非空总文本 <=6000 且头尾完整、条目不截断；maxTotalCodePoints seam 覆盖首条/第 2 条放不下与不跳过；注入 fixture (a)-(d) 且 action 为 FOLLOWUP。
+      test_type: [unit, integration]
+    - id: AC-M0-08
+      requirement: REQ-M0-5
+      criteria: ADR-0003/0004 含 Status/Context/Decision/Consequences/Alternatives（含理由）；基线文档/SQL 存在且含定义、分母/时间窗口/UTC/异常规则、模板 JSON 路径规则、结果结构、psql 命令、字段说明、baseline-metrics 命令与「待部署环境执行」声明；真实 schema + 夹具 golden 断言三个结果集（除 snapshot_at 精确相等，三个 snapshot_at 相等且在测试窗口内）；tsc/lint/相关 Vitest 通过。
+      test_type: [unit, integration]
+    - id: AC-M0-09
+      requirement: REQ-M0-1
+      criteria: 现有 1.x 回归测试（registration、web-search、followup-web-search、web-search-directive、readme-deployment、release-*、env-config、stream-message）全部通过；仅默认关闭导致既有测试按新开关显式启用。
+      test_type: [unit, integration]
+    - id: AC-M0-10
+      requirement: REQ-M0-4
+      criteria: web search 失败路径确定性测试：fetch 抛错/Abort（8000ms 超时）/非 2xx/畸形 XML 均使 webSearch 返回 []、不抛出不重试；formatSearchResults([]) 返回精确无结果文案；generateSmartResponse 在搜索空结果时仍正常返回模型结果、访谈继续。
+      test_type: [unit, integration]
+  design_decisions:
+    - id: DD-001
+      decision: 使用 src/utils/env-flag.ts 的唯一 isEnvFlagEnabled(name, env) 解析两个开关；默认关闭、显式启用。
+      rationale: 单一实现避免真值解析分叉；默认关闭保证生产路径不含竞赛/演示逻辑；保留能力便于回退。
+      alternatives_considered: 直接删除（破坏演示/竞赛场景）；独立插件（超出 M0 范围）。
+    - id: DD-002
+      decision: 报名与 web search 默认关闭通过调用点检查开关实现；web search 关闭时不传 tools、不追加搜索指令、不调用 webSearch。
+      rationale: 默认路径零外部请求、零工具暴露；开启后保持 1.x 既有行为。
+      alternatives_considered: 删除功能；仅通过文档约定关闭。
+    - id: DD-003
+      decision: web search 结果以固定边界头/尾和静态边界声明注入 tool 消息，清洗后中和 < > 定界符再按 code points 截断，总长度 cap 为 6000 并支持测试 seam。
+      rationale: 明确不可信数据边界、限制长度、防止伪造闭合边界；action 由代码层 JSON 解析/白名单决定，不被搜索文本控制。
+      alternatives_considered: 只加提示词；删除搜索功能。
+    - id: DD-004
+      decision: 版本/Node 一致性通过 sync-version.cjs 同步两个 README 徽章、release.sh 预检/后检独立校验、README/发布测试守护；Node 要求与 package.json engines.node 保持一致。
+      rationale: 防止徽章、版本和运行时要求漂移；测试可在无外网环境验证。
+      alternatives_considered: 手动更新；动态 shields endpoint。
+    - id: DD-005
+      decision: 基线度量用临时表快照 T + PostgreSQL 14+/PGlite 兼容 SQL + createTestPglite() 真实 schema 夹具与 golden 测试；无生产库时文档标注待部署执行。
+      rationale: 三个结果集共享同一截止时间、可复现；不引入新依赖；不编造生产数据。
+      alternatives_considered: 手写简化 schema；在生产库直接查询并记录数字。

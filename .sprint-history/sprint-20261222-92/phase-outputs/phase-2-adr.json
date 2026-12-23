@@ -1,0 +1,5 @@
+{
+  "decision": "recorded",
+  "adr": "docs/adr/ADR-0003-v2-freeze-and-feature-isolation.md",
+  "reason": "M0 冻结 1.x、约定 2.0 加法兼容与默认关闭的竞赛/演示能力隔离策略；另记录 ADR-0004 外部搜索结果不可信输入边界。"
+}

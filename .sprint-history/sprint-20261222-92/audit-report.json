@@ -1,0 +1,17 @@
+{
+  "sprint_id": "sprint-20261222-92",
+  "branch": "dsh-34b7303e-8fb5",
+  "coverage": {
+    "completed": 6,
+    "total": 6,
+    "pct": 100
+  },
+  "missing_phases": [],
+  "incomplete_phases": [],
+  "warnings": [
+    "Phase 5 (SHIP) completed but has no duration recorded",
+    "Phase 6 (CLOSE) completed but has no duration recorded"
+  ],
+  "errors": [],
+  "verdict": "PASS"
+}

@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "source": ".sprint-state/phase-outputs/specification.yaml",
+  "slices": [
+    {
+      "id": "slice-1",
+      "title": "统一环境开关 isEnvFlagEnabled 与测试",
+      "type": "AFK",
+      "blocked_by": [],
+      "parent_story": "REQ-M0-3",
+      "what_it_delivers": "src/utils/env-flag.ts 唯一真值解析实现，覆盖全部真值/非法值/独立性测试，修改 process.env 的测试 afterEach 恢复。",
+      "acceptance_criteria": [
+        "isEnvFlagEnabled 对 1/true/YES/ true 返回 true，对 0/false/''/undefined/invalid/on/mixed-case false 返回 false",
+        "两个开关独立，默认关闭",
+        "修改 process.env 的测试在 afterEach 恢复"
+      ],
+      "effort": "S",
+      "loc_budget": 120,
+      "file_budget": 6,
+      "status": "pending"
+    },
+    {
+      "id": "slice-2",
+      "title": "报名逻辑默认关闭与 StreamMessageService 透传",
+      "type": "AFK",
+      "blocked_by": ["slice-1"],
+      "parent_story": "REQ-M0-3",
+      "what_it_delivers": "handleRegistration 默认返回 null；显式开启保留既有报名行为；默认环境发送 报名 继续正常访谈链路。",
+      "acceptance_criteria": [
+        "默认环境 handleRegistration 返回 null 且不调用 append/finishWithReply",
+        "ENABLE_JUDGE_REGISTRATION=1 时既有注册行为通过",
+        "StreamMessageService.processStreamMessage 发送 报名 继续调用 runInterviewGraph，不写注册文件"
+      ],
+      "effort": "S",
+      "loc_budget": 150,
+      "file_budget": 8,
+      "status": "pending"
+    },
+    {
+      "id": "slice-3",
+      "title": "web search 默认关闭、不可信边界与格式化/失败降级",
+      "type": "AFK",
+      "blocked_by": ["slice-1"],
+      "parent_story": "REQ-M0-3,REQ-M0-4",
+      "what_it_delivers": "isWebSearchEnabled 门控；关闭时无 tools/指令/webSearch；开启时边界声明、清洗/中和/截断、5 条限制、6000 总 cap、失败降级与注入 fixture 测试。",
+      "acceptance_criteria": [
+        "默认环境 generateSmartResponse 请求不含 tools、不含 web_search 指令、不调用 webSearch",
+        "开启时输出固定 header/footer、固定条目格式与无结果文案",
+        "字段清洗→定界符中和→按 code points 截断 200/500/500；过滤空项取前 5",
+        "总 cap seam 覆盖首条/第 2 条放不下与不跳过更小条目",
+        "注入 fixture (a)-(d) 通过且 action 保持 FOLLOWUP",
+        "失败路径 fetch 抛错/Abort/非 2xx/畸形 XML 返回 [] 且不抛出不重试"
+      ],
+      "effort": "M",
+      "loc_budget": 260,
+      "file_budget": 12,
+      "status": "pending"
+    },
+    {
+      "id": "slice-4",
+      "title": "README、.env.example、sync-version 与 release.sh 一致性",
+      "type": "AFK",
+      "blocked_by": [],
+      "parent_story": "REQ-M0-2",
+      "what_it_delivers": "两 README 徽章/Node 要求/What's New 更新；.env.example 两开关注释；sync-version 同步两个 README；release.sh 预检/后检独立校验；对应测试。",
+      "acceptance_criteria": [
+        "VERSION/package.json/两个 README 徽章均为 1.21.0",
+        "两个 README Node 要求为 >=22.22.2 且无 >=20.19",
+        "sync-version 更新两个 README 且幂等，after:bump 顺序正确",
+        "release.sh 分别拒绝两个 README 过期徽章并输出文件原因，匹配时通过",
+        "RELEASE_VERIFY_ONLY 后检覆盖匹配/不匹配"
+      ],
+      "effort": "M",
+      "loc_budget": 220,
+      "file_budget": 12,
+      "status": "pending"
+    },
+    {
+      "id": "slice-5",
+      "title": "ADR、封存回滚 runbook 与 1.x 兼容读取测试",
+      "type": "AFK",
+      "blocked_by": [],
+      "parent_story": "REQ-M0-1",
+      "what_it_delivers": "ADR-0003/0004 章节完整；docs/runbooks/v1-freeze-and-rollback.md 备份/验证/回滚/健康检查/兼容说明；legacy 模板 loadTemplateContent 测试。",
+      "acceptance_criteria": [
+        "ADR-0003/0004 含 Status/Context/Decision/Consequences/Alternatives（含理由）",
+        "runbook 含 backup.sh 命令与 BACKUP_DIR/RETENTION_DAYS、pg_restore --list、回滚前置条件、restore.sh 命令、/health 与 /health/ready、1.x 兼容读取说明",
+        "legacy 模板 JSON 经 loadTemplateContent 读取的测试通过"
+      ],
+      "effort": "S",
+      "loc_budget": 140,
+      "file_budget": 8,
+      "status": "pending"
+    },
+    {
+      "id": "slice-6",
+      "title": "1.x 基线度量 SQL、文档、真实 schema 夹具与 golden 测试",
+      "type": "AFK",
+      "blocked_by": [],
+      "parent_story": "REQ-M0-5",
+      "what_it_delivers": "scripts/measure-v1-baseline.sql（三个结果集）、docs/reports/v1-baseline-2026-12-22.md、tests/fixtures/v1-baseline-fixture.ts、tests/baseline-metrics.test.ts。",
+      "acceptance_criteria": [
+        "SQL 创建临时表 v1_baseline_snapshot 捕获唯一 T，三个结果集共享 snapshot_at",
+        "完成率/平均时长/异常时长/首条消息流失/模板字段按 R1 规则计算",
+        "夹具通过 createTestPglite() 真实 schema 与 Prisma adapter 建种子并覆盖全部要求形态",
+        "golden 断言除 snapshot_at 外精确相等，三个 snapshot_at 相等且在测试窗口内",
+        "文档含 psql 命令、字段说明与「待部署环境执行」声明"
+      ],
+      "effort": "M",
+      "loc_budget": 300,
+      "file_budget": 10,
+      "status": "pending"
+    }
+  ],
+  "execution_order": ["slice-1", "slice-2", "slice-3", "slice-4", "slice-5", "slice-6"],
+  "dependency_graph": {
+    "slice-1": [],
+    "slice-2": ["slice-1"],
+    "slice-3": ["slice-1"],
+    "slice-4": [],
+    "slice-5": [],
+    "slice-6": []
+  }
+}

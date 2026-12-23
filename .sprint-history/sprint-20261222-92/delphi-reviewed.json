@@ -1,0 +1,37 @@
+{
+  "mode": "design",
+  "sprint": "sprint-20261222-92",
+  "design_document": "docs/plans/2026-12-22-m0-freeze-foundation-design.md",
+  "verdict": "APPROVED",
+  "timestamp": "2026-12-23T00:06:16Z",
+  "consensus_ratio": 1.0,
+  "rounds_used": 2,
+  "max_rounds": 5,
+  "provider": "tokensaver",
+  "expert_verdicts": [
+    {
+      "role": "architecture",
+      "verdict": "APPROVED",
+      "result_type": "delphi_expert_result",
+      "requested_model": "deepseek-v4.1-flash",
+      "resolved_model": "deepseek-v4-1-flash-261214",
+      "channel": "external"
+    },
+    {
+      "role": "technical",
+      "verdict": "APPROVED",
+      "result_type": "delphi_expert_result",
+      "requested_model": "hy4-flash",
+      "resolved_model": "hy4-flash",
+      "channel": "external"
+    },
+    {
+      "role": "feasibility",
+      "verdict": "APPROVED",
+      "result_type": "delphi_expert_result",
+      "requested_model": "gpt-6.1-terra",
+      "resolved_model": "gpt-6.1-terra",
+      "channel": "external"
+    }
+  ]
+}

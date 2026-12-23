@@ -1,0 +1,82 @@
+{
+  "alignment_status": "PASS",
+  "phase": "2",
+  "score": 100,
+  "spec_path": ".sprint-state/phase-outputs/specification.yaml",
+  "spec_hash": "51768c945191e6d5c043673ffee85b9fa19fec3ec7e4b1cf535fc00a8869cbd5",
+  "head_commit": "9fc46b19cf78b181393c5e4b537c5e799d6ecb82",
+  "timestamp": "2026-12-23T00:42:56Z",
+  "req_test_mapping": {
+    "REQ-M0-1": [
+      "tests/m0-adr.test.ts",
+      "tests/m0-compat.test.ts"
+    ],
+    "REQ-M0-2": [
+      "tests/readme-version-consistency.test.ts",
+      "tests/env-config.test.ts",
+      "tests/release-config.test.ts",
+      "tests/release-script-behaviour.test.ts",
+      "tests/sync-version-parity.test.ts"
+    ],
+    "REQ-M0-3": [
+      "tests/env-flag.test.ts",
+      "tests/registration.test.ts",
+      "tests/stream-message-service.test.ts",
+      "tests/web-search-directive.test.ts",
+      "tests/env-config.test.ts"
+    ],
+    "REQ-M0-4": [
+      "tests/web-search.test.ts",
+      "tests/followup-web-search.test.ts",
+      "tests/web-search-directive.test.ts"
+    ],
+    "REQ-M0-5": [
+      "tests/m0-adr.test.ts",
+      "tests/baseline-metrics.test.ts"
+    ]
+  },
+  "ac_assertion_mapping": {
+    "AC-M0-01": [
+      "tests/m0-adr.test.ts: ADR-0003 sections and runbook backup/rollback/health/compat checks",
+      "tests/m0-compat.test.ts: legacy template content readable via loadTemplateContent"
+    ],
+    "AC-M0-02": [
+      "tests/readme-version-consistency.test.ts: VERSION/package/README badges, Node >=22.22.2, What's New -> CHANGELOG"
+    ],
+    "AC-M0-03": [
+      "tests/readme-version-consistency.test.ts: sync-version updates both README badges idempotently",
+      "tests/release-script-behaviour.test.ts: release.sh precheck/postcheck stale and matching README badges",
+      "tests/release-config.test.ts: after:bump hook order and release config"
+    ],
+    "AC-M0-04": [
+      "tests/registration.test.ts: default-off returns null without append/reply; enabled behavior",
+      "tests/stream-message-service.test.ts: default 报名 continues interview graph"
+    ],
+    "AC-M0-05": [
+      "tests/env-flag.test.ts: truthy/falsey values, independence, single parser",
+      "tests/web-search-directive.test.ts: disabled no tools/directive/webSearch; enabled tool path",
+      "tests/followup-web-search.test.ts: enabled tool loop"
+    ],
+    "AC-M0-06": [
+      "tests/env-config.test.ts: .env.example commented flags and README documentation"
+    ],
+    "AC-M0-07": [
+      "tests/web-search.test.ts: boundary format, cleaning/truncation, filtering, first 5, cap seam, delimiter neutralization",
+      "tests/followup-web-search.test.ts: injection fixture and action preservation"
+    ],
+    "AC-M0-08": [
+      "tests/m0-adr.test.ts: ADR required sections",
+      "tests/baseline-metrics.test.ts: three result sets, golden values, snapshot window, template rules"
+    ],
+    "AC-M0-09": [
+      "Full regression: npx vitest run (238 files, 2771 passed, 4 skipped)"
+    ],
+    "AC-M0-10": [
+      "tests/web-search.test.ts: fetch reject/Abort/non-2xx/malformed XML -> []",
+      "tests/followup-web-search.test.ts: empty search results continue interview"
+    ]
+  },
+  "misaligned_tests": [],
+  "anti_pattern_detected": false,
+  "errors": []
+}

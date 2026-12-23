@@ -82,3 +82,21 @@
 - **Insight**: 两个坑都是 Windows 路径/嵌套 npx 的产物，与被校验的代码无关。
 - **Action**: 直接 `node_modules/.bin/tsx <driver>`，驱动脚本里 import 用
   `file:///C:/…`，路径参数一律正斜杠。
+
+### Pattern: 触碰历史高 CCN 文件前先看 Gate 3 ratchet 基线
+
+- **Context**: 修改 `src/services/followup.service.ts` 后，Gate 3 因 `escapeUnquotedStringQuotes`（CCN 16）与基线不一致的 `parseLLMResponse`/`callAndParse` 阻断提交，即使这些函数原本就超阈值。
+- **Insight**: ratchet 不是“改动后才超阈值才拦”，被触碰文件里与基线不符的既有函数也会拦截；通过小函数提取（`quoteClosesAt`/`parseJsonPayload`/`callModel`/`callWithWebSearch`/`executeToolCalls`）把函数压回阈值，比刷新基线安全。
+- **Action**: 改历史文件前运行 `node scripts/ccn-report.cjs --threshold 5` 并对照 `.ccn-baseline.json`；用提取函数而不是 `--write-baseline` 解决。
+
+### Pattern: xp-gate check --all 的 TS Gate 3 不识别 legacy 扁平 CCN 基线
+
+- **Context**: 本仓库 `.ccn-baseline.json` 为 `{ "path::fn": ccn }` 扁平结构（shell Gate 3 支持），但 `xp-gate check --all` 走 `gates/gate-3.ts` → `ccn-ratchet.ts#addBaselineEntries` 只读 `parsed.entries`，于是报 `No .ccn-baseline.json found` 并把全部 CCN>5 当新函数阻断。
+- **Insight**: pre-commit 的 shell Gate 3 可正常读取扁平基线并 PASS，而 `check --all` 用 TS 模块会误报；在 master 复跑同一 TS gate 也失败（159 functions），确认为既有工具问题而非本分支回归。
+- **Action**: 不要为此修改基线格式或门禁阈值；记录到 phase-4 summary / feedback-log，在 SHIP 说明披露；待 xp-gate 升级或上游修复后复测。
+
+### Pattern: 改 README 后必须同步 `.secrets.baseline` 行号
+
+- **Context**: README 版本/Node/What's New 修改导致 `.secrets.baseline` 中 README 行号从 91 变为 85，Gate 8 阻断提交。
+- **Insight**: pre-commit 的 detect-secrets-hook 会就地改写基线行号，但文件未 staged，commit 仍被阻断。
+- **Action**: README 改动后先 `detect-secrets scan --baseline .secrets.baseline && git add .secrets.baseline`，确认 diff 只含行号变化再提交。
