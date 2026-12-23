@@ -133,7 +133,7 @@ describe('InterviewStateRepository', () => {
           },
           responses: {
             deleteMany: { interviewId: 'interview-123' },
-            create: [{ questionId: 'q0', content: 'answer', isFollowup: false }],
+            create: [{ questionId: 'q0', content: 'answer', isFollowup: false, strategy: null }],
           },
         },
       });
@@ -306,6 +306,7 @@ describe('InterviewStateRepository', () => {
             isFollowup: false,
             // Issue #233: dropped from the payload, so @default(0) wrote 0 forever.
             followupDepth: 0,
+            strategy: null,
           },
         ],
       });

@@ -48,6 +48,29 @@ export interface PlanStats {
   statusDistribution: StatusDistribution;
 }
 
+/** M1a (#289): canonical Chinese labels for the ten follow-up strategies. */
+export const STRATEGY_LABELS: Readonly<Record<number, string>> = {
+  1: '认真回答',
+  2: '敷衍回答',
+  3: '困惑不理解',
+  4: '拒绝不想答',
+  5: '不满情绪激动',
+  6: '要求结束',
+  7: '要求跳过',
+  8: '质疑测试边界',
+  9: '转移话题',
+  10: '已答 / 前提已锁定',
+};
+
+export interface StrategyDistributionEntry {
+  strategy: number;
+  count: number;
+  percentage: number;
+}
+
+const STRATEGY_RANGE = Array.from({ length: 10 }, (_, index) => index + 1);
+const VALID_STRATEGIES = new Set<number>(STRATEGY_RANGE);
+
 /**
  * Every interview status, so a status with zero rows still appears in output.
  *
@@ -145,6 +168,35 @@ function countByWeek(
 
 export class AnalyticsService {
   constructor(private prisma: PrismaClient) {}
+
+  /**
+   * M1a (#289): count responses per valid strategy (1..10) and return ten
+   * entries in ascending order. Rows with NULL/out-of-range strategies are
+   * excluded from both numerator and denominator; percentages are integer
+   * rounded (0 when there are no valid responses).
+   */
+  async getStrategyDistribution(): Promise<StrategyDistributionEntry[]> {
+    const rows = await this.prisma.response.groupBy({
+      by: ['strategy'],
+      where: { strategy: { in: STRATEGY_RANGE } },
+      _count: { _all: true },
+    });
+    const counts = new Map<number, number>();
+    for (const row of rows) {
+      if (typeof row.strategy === 'number' && VALID_STRATEGIES.has(row.strategy)) {
+        counts.set(row.strategy, row._count._all);
+      }
+    }
+    const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+    return STRATEGY_RANGE.map((strategy) => {
+      const count = counts.get(strategy) ?? 0;
+      return {
+        strategy,
+        count,
+        percentage: total === 0 ? 0 : Math.round((count / total) * 100),
+      };
+    });
+  }
 
   async getKPIs(): Promise<AnalyticsKPIs> {
     try {

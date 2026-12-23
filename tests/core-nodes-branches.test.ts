@@ -15,6 +15,7 @@ vi.mock('../src/services/followup.service.js', async () => {
       action: 'NEXT',
       response: 'Next question',
       shouldEndInterview: false,
+      strategy: null,
     }),
   };
 });
@@ -76,6 +77,7 @@ describe('Core Nodes Branch Coverage', () => {
         response: '很好的总结。这是我的反馈。',
         shouldProceedToNext: true,
         shouldEndInterview: false,
+        strategy: null,
       });
 
       const lastQuestionState = { ...baseState, currentQuestion: 3 };
@@ -93,6 +95,7 @@ describe('Core Nodes Branch Coverage', () => {
         response: '非常感谢您的分享，访谈到此结束！',
         shouldProceedToNext: false,
         shouldEndInterview: true,
+        strategy: null,
       });
 
       // Must be on last question for END to take effect
@@ -111,6 +114,7 @@ describe('Core Nodes Branch Coverage', () => {
         response: '基于您的回答，请再详细说明一下...',
         shouldProceedToNext: false,
         shouldEndInterview: false,
+        strategy: null,
       });
 
       const result = await interviewingNode(baseState, { content: '原始回答' });
@@ -127,6 +131,7 @@ describe('Core Nodes Branch Coverage', () => {
         response: '请继续说明您的想法。',
         shouldProceedToNext: false,
         shouldEndInterview: false,
+        strategy: null,
       } as unknown as SmartResponseResult);
 
       const result = await interviewingNode(baseState, { content: '部分回答' });

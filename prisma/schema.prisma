@@ -47,6 +47,11 @@ model Interview {
   startedAt       DateTime?
   completedAt     DateTime?
   reportPath      String?
+  // M1a (#288): respondent's 1-5 rating collected after completion; NULL when
+  // not rated. ratingPromptedAt records that the completion turn persisted a
+  // closing message containing the rating invitation (not proof of delivery).
+  respondentRating  Int?
+  ratingPromptedAt  DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   nudgeCount      Int              @default(0) // Number of timeout nudge reminders sent
@@ -60,6 +65,7 @@ model Interview {
   @@index([userId])
   @@index([status])
   @@index([planId])
+  @@index([userId, status, ratingPromptedAt])
 }
 
 model Message {
@@ -94,6 +100,9 @@ model Response {
   content      String
   isFollowup   Boolean  @default(false)
   followupDepth Int     @default(0)
+  // M1a (#289): strategy 1-10 selected by the LLM for this answer; NULL for
+  // legacy rows, fallback turns and invalid/missing strategies.
+  strategy     Int?
   createdAt    DateTime @default(now())
 
   interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)

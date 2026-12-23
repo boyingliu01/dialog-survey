@@ -69,7 +69,7 @@ function registerReportMarkdownDownload(fastify: FastifyInstance, deps: ReportRo
       const inviteeInfo = await inviteeFor(interview.planId, interview.userId);
 
       const lines: string[] = ['# 访谈报告', ''];
-      lines.push(...reportHeaderLines(interview, inviteeInfo));
+      lines.push(...reportHeaderLines(interview, inviteeInfo, interview.respondentRating));
       lines.push(...transcriptLines(interview.messages));
       if (report) lines.push(...analysisSectionLines(report));
 

@@ -125,7 +125,7 @@ function needsLeadIn(text: string, nextQuestion: string | undefined): boolean {
 
 export interface StructuredResponse {
   thinking: string;
-  strategy: number;
+  strategy: number | null;
   action: 'NEXT' | 'FOLLOWUP' | 'END';
   response: string;
 }
@@ -135,6 +135,7 @@ export interface SmartResponseResult {
   action: 'NEXT' | 'FOLLOWUP' | 'END';
   shouldProceedToNext: boolean;
   shouldEndInterview: boolean;
+  strategy: number | null;
 }
 
 const FALLBACK_RESPONSE = '感谢您的回答，我们继续下一个话题。';
@@ -232,10 +233,32 @@ function stripCodeFence(raw: string): string {
   return fenced ? fenced[1].trim() : raw.trim();
 }
 
-/** Read `strategy`, defaulting to 1 when the model omitted or zeroed it. */
-function strategyOf(parsed: Record<string, unknown>): number {
-  const strategy = parsed['strategy'];
-  return typeof strategy === 'number' && strategy !== 0 ? strategy : 1;
+const STRATEGY_CODES: Readonly<Record<string, number | undefined>> = {
+  '1': 1,
+  '2': 2,
+  '3': 3,
+  '4': 4,
+  '5': 5,
+  '6': 6,
+  '7': 7,
+  '8': 8,
+  '9': 9,
+  '10': 10,
+};
+
+function parseStrategyValue(value: unknown): number | null {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  const code = STRATEGY_CODES[String(value)];
+  return typeof code === 'number' ? code : null;
+}
+
+/**
+ * Read `strategy`: only an integer 1-10 or its canonical decimal string is
+ * valid; everything else (including 0, 11, `"01"`, `"1.0"`, blanks, booleans,
+ * null/objects/arrays, NaN/Infinity and missing) is null.
+ */
+export function strategyOf(parsed: Record<string, unknown>): number | null {
+  return parseStrategyValue(parsed['strategy']);
 }
 
 /** True when `value` is a non-null object, i.e. an object we may read fields off. */
@@ -380,6 +403,7 @@ function nextResult(response: string): SmartResponseResult {
     action: 'NEXT',
     shouldProceedToNext: true,
     shouldEndInterview: false,
+    strategy: null,
   };
 }
 
@@ -408,6 +432,7 @@ export function resultFromParsed(
     action,
     shouldProceedToNext: action === 'NEXT',
     shouldEndInterview: action === 'END',
+    strategy: parsed.strategy,
   };
 }
 

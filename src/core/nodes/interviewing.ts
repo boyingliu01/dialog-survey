@@ -14,6 +14,14 @@ import {
 import { withProgressFooter } from './progress.js';
 import { loadTemplateContent } from './template-utils.js';
 
+/**
+ * M1a (#288): appended to the closing message when an interview completes in
+ * this turn, inviting the respondent to rate the interview 1-5. The persisted
+ * `Interview.ratingPromptedAt` marker is set in the same completion write.
+ */
+export const RATING_PROMPT =
+  '\n\n最后，请给这次访谈打个分（1-5 分，5 分为最满意），直接回复数字即可。';
+
 type ResponseEntry = {
   questionId: string;
   content: string;
@@ -274,7 +282,7 @@ export async function interviewingNode(
   const newResponses = [...state.responses, answerRecord(currentQ, state, input.content)];
 
   try {
-    return await advanceConversation(
+    const handled = await advanceConversation(
       state,
       content,
       currentQ,
@@ -282,6 +290,7 @@ export async function interviewingNode(
       input.content,
       newResponses
     );
+    return withCompletionRatingPrompt(state, handled);
   } catch (e) {
     // A failed LLM call must not lose the answer: the response is still recorded
     // and the turn falls back to the next question below.
@@ -290,7 +299,24 @@ export async function interviewingNode(
     });
   }
 
-  return buildFallbackResponse(content, currentQ, newResponses);
+  return withCompletionRatingPrompt(state, buildFallbackResponse(content, currentQ, newResponses));
+}
+
+/**
+ * Append the rating invitation once, when the node reports a genuine
+ * COMPLETED result and this interview has not already been prompted. Replay or
+ * retry with an existing marker changes neither the response nor the marker.
+ */
+function withCompletionRatingPrompt(
+  state: InterviewState,
+  result: Partial<InterviewState> & NodeOutput
+): Partial<InterviewState> & NodeOutput {
+  if (result.status !== 'COMPLETED' || state.ratingPromptedAt) return result;
+  return {
+    ...result,
+    ratingPromptedAt: new Date(),
+    response: `${result.response ?? ''}${RATING_PROMPT}`,
+  };
 }
 
 /**
@@ -350,6 +376,14 @@ async function advanceConversation(
     action: smartResult.action,
     response: smartResult.response.substring(0, 50),
   });
+
+  // M1a (#289): attach the strategy the model chose for this answer. A null
+  // strategy (invalid/missing/parse fallback) is left absent so persistence
+  // writes NULL instead of inventing a default.
+  const lastResponse = newResponses[newResponses.length - 1];
+  if (lastResponse && smartResult.strategy !== null) {
+    lastResponse.strategy = smartResult.strategy;
+  }
 
   const handled = routeAction({
     initialAction: smartResult.action,

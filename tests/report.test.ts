@@ -583,7 +583,7 @@ describe('Report Service', () => {
       );
       expect(result.dimensionTags).toEqual([]);
       expect(result.emergentTags).toEqual([]);
-      expect(result.interviewerRating).toBeUndefined();
+      expect('interviewerRating' in result).toBe(false);
     });
 
     it('returns the empty shape when the JSON is an array rather than an object', async () => {
@@ -611,7 +611,7 @@ describe('Report Service', () => {
       expect(result.emergentTags).toEqual([]);
     });
 
-    it('keeps a numeric interviewerRating', async () => {
+    it('ignores a model-supplied interviewerRating even when numeric', async () => {
       const result = await generateReportWithDimensions(
         'd-8',
         't',
@@ -619,7 +619,7 @@ describe('Report Service', () => {
         null,
         llmReturning('{"interviewerRating":4}')
       );
-      expect(result.interviewerRating).toBe(4);
+      expect('interviewerRating' in result).toBe(false);
     });
 
     it('OMITS interviewerRating when it is not a number', async () => {

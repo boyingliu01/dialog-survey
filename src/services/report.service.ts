@@ -23,7 +23,6 @@ export interface ReportWithDimensions extends Report {
     quotes: string[];
   }>;
   emergentTags?: string[];
-  interviewerRating?: number;
 }
 
 /**
@@ -398,7 +397,7 @@ function arrayField<T>(source: Record<string, unknown>, key: string): T[] {
 
 function parseDimensionAnalysis(
   content: string
-): Pick<ReportWithDimensions, 'dimensionTags' | 'emergentTags' | 'interviewerRating'> {
+): Pick<ReportWithDimensions, 'dimensionTags' | 'emergentTags'> {
   let parsed: unknown;
   try {
     parsed = parseJsonBlock(content);
@@ -408,12 +407,8 @@ function parseDimensionAnalysis(
   if (typeof parsed !== 'object' || parsed === null) return { ...EMPTY_DIMENSION_TAGS };
 
   const source = parsed as Record<string, unknown>;
-  const rating = source['interviewerRating'];
   return {
     dimensionTags: arrayField<DimensionTag>(source, 'dimensionTags'),
     emergentTags: arrayField<string>(source, 'emergentTags'),
-    // Omitted rather than set to undefined: the field is optional and an
-    // explicit `undefined` would survive a spread into the stored report.
-    ...(typeof rating === 'number' ? { interviewerRating: rating } : {}),
   };
 }

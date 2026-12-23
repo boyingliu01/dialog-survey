@@ -62,6 +62,7 @@ export class InterviewRepository {
       ...BASE_INTERVIEW_SELECT,
       createdAt: true,
       completedAt: true,
+      respondentRating: true,
       template: { select: { content: true } },
       messages: MESSAGES_SELECT,
       responses: {
@@ -75,6 +76,7 @@ export class InterviewRepository {
   findByIdForReportExport(id: string) {
     return this.findById(id, {
       ...BASE_INTERVIEW_SELECT,
+      respondentRating: true,
       messages: MESSAGES_SELECT,
     });
   }

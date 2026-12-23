@@ -107,7 +107,7 @@ describe('Branch Coverage: followup.service.ts', () => {
       expect(result?.action).toBe('NEXT');
       expect(result?.response).toBe('some response');
       expect(result?.thinking).toBe('');
-      expect(result?.strategy).toBe(1);
+      expect(result?.strategy).toBeNull();
     });
 
     /**

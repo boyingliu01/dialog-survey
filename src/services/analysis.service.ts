@@ -45,10 +45,9 @@ export type CreateBatchReportResult =
 /**
  * The `analysisReport.create` payload.
  *
- * Dimension fields are added CONDITIONALLY on purpose: an empty tag list or a
- * missing rating must be absent from the row, not stored as `[]`. Writing an
- * empty array would make an un-enriched report look like one whose tagging pass
- * ran and found nothing.
+ * Dimension fields are added CONDITIONALLY on purpose: an empty tag list must
+ * be absent from the row, not stored as `[]`. Writing an empty array would make
+ * an un-enriched report look like one whose tagging pass ran and found nothing.
  */
 function reportRowData(
   interviewId: string,
@@ -58,8 +57,6 @@ function reportRowData(
   const optional: Partial<Prisma.AnalysisReportUncheckedCreateInput> = {};
   if (dimensions.dimensionTags?.length) optional.dimensionTags = dimensions.dimensionTags;
   if (dimensions.emergentTags?.length) optional.emergentTags = dimensions.emergentTags;
-  if (dimensions.interviewerRating != null)
-    optional.interviewerRating = dimensions.interviewerRating;
   return {
     interviewId,
     content: report.content,
@@ -335,6 +332,17 @@ export class AnalysisService {
     return this._prisma.analysisReport.findFirst({
       where: { interviewId },
       orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        interviewId: true,
+        content: true,
+        keyFindings: true,
+        sentiment: true,
+        recommendations: true,
+        dimensionTags: true,
+        emergentTags: true,
+        createdAt: true,
+      },
     });
   }
 
@@ -388,7 +396,18 @@ export class AnalysisService {
     return this._prisma.analysisReport.findMany({
       orderBy: { createdAt: 'desc' },
       take: limit,
-      include: { interview: { select: { id: true, userId: true, status: true } } },
+      select: {
+        id: true,
+        interviewId: true,
+        content: true,
+        keyFindings: true,
+        sentiment: true,
+        recommendations: true,
+        dimensionTags: true,
+        emergentTags: true,
+        createdAt: true,
+        interview: { select: { id: true, userId: true, status: true } },
+      },
     });
   }
 }

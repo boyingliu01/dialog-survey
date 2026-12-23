@@ -166,6 +166,7 @@ describe('interviewingNode', () => {
       action: 'END',
       shouldProceedToNext: false,
       shouldEndInterview: true,
+      strategy: null,
     });
 
     // Must be on last question for END to take effect
@@ -190,6 +191,7 @@ describe('interviewingNode', () => {
       action: 'FOLLOWUP',
       shouldProceedToNext: false,
       shouldEndInterview: false,
+      strategy: null,
     });
 
     const result = await interviewingNode(baseState, { content: '简短回答' });
@@ -210,6 +212,7 @@ describe('interviewingNode', () => {
       action: 'STAY' as 'NEXT' | 'FOLLOWUP' | 'END',
       shouldProceedToNext: false,
       shouldEndInterview: false,
+      strategy: null,
     });
 
     const result = await interviewingNode(baseState, { content: '部分回答' });
@@ -233,6 +236,7 @@ describe('interviewingNode', () => {
       action: 'NEXT',
       shouldProceedToNext: true,
       shouldEndInterview: false,
+      strategy: null,
     });
 
     const state = { ...baseState, currentQuestion: 0 };
@@ -288,6 +292,7 @@ describe('interviewingNode', () => {
       action: 'NEXT',
       shouldProceedToNext: true,
       shouldEndInterview: false,
+      strategy: null,
     });
 
     // Mock TemplateRepository to return a template with custom closingMessage
@@ -322,6 +327,7 @@ describe('interviewingNode', () => {
       action: 'END',
       shouldProceedToNext: false,
       shouldEndInterview: true,
+      strategy: null,
     });
 
     // 4 questions (indices 0-3), currentQuestion=1 is NOT the last
@@ -342,6 +348,7 @@ describe('interviewingNode', () => {
       action: 'END',
       shouldProceedToNext: false,
       shouldEndInterview: true,
+      strategy: null,
     });
 
     // 4 questions (indices 0-3), currentQuestion=3 IS the last
@@ -359,6 +366,7 @@ describe('interviewingNode', () => {
       action: 'END',
       shouldProceedToNext: false,
       shouldEndInterview: false,
+      strategy: null,
     });
 
     const multiState = { ...baseState, currentQuestion: 0 };
@@ -382,6 +390,7 @@ describe('interviewingNode', () => {
       action: 'NEXT', // pre-converted by safety net in generateSmartResponse
       shouldProceedToNext: true,
       shouldEndInterview: false,
+      strategy: null,
     });
 
     const state = { ...baseState, followupCount: 2 };
@@ -416,6 +425,7 @@ describe('interviewingNode', () => {
       action: 'END',
       shouldProceedToNext: false,
       shouldEndInterview: true,
+      strategy: null,
     });
 
     const lastState = { ...baseState, currentQuestion: 3 };
@@ -438,6 +448,7 @@ describe('interviewingNode', () => {
       action: 'NEXT',
       shouldProceedToNext: true,
       shouldEndInterview: false,
+      strategy: null,
     });
 
     const lastState = { ...baseState, currentQuestion: 3 };
@@ -458,6 +469,7 @@ describe('interviewingNode', () => {
       action: 'NEXT',
       shouldProceedToNext: true,
       shouldEndInterview: false,
+      strategy: null,
     });
 
     const result = await interviewingNode(baseState, { content: '我的回答' });

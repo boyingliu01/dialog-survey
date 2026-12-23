@@ -16,6 +16,7 @@ export function mapInterviewToInterviewState(interview: {
   reportPath: string | null;
   version: number;
   userName?: string | null;
+  ratingPromptedAt?: Date | null;
   messages: Array<{
     role: string;
     content: string;
@@ -25,9 +26,10 @@ export function mapInterviewToInterviewState(interview: {
     questionId: string;
     content: string;
     isFollowup: boolean;
+    strategy?: number | null;
   }>;
 }): InterviewState {
-  return {
+  const state: InterviewState = {
     userId: interview.userId,
     templateId: interview.templateId,
     interviewId: interview.id,
@@ -41,11 +43,7 @@ export function mapInterviewToInterviewState(interview: {
     followupCount: interview.followupCount,
     maxFollowups: interview.maxFollowups,
     nudgeCount: interview.nudgeCount,
-    responses: interview.responses.map((r) => ({
-      questionId: r.questionId,
-      content: r.content,
-      isFollowup: r.isFollowup,
-    })),
+    responses: interview.responses.map(mapResponseEntry),
     reportGenerated: !!interview.reportPath,
     version: interview.version,
     originalVersion: interview.version,
@@ -53,4 +51,28 @@ export function mapInterviewToInterviewState(interview: {
     pendingResponses: [],
     userName: interview.userName ?? undefined,
   };
+  return withRatingPromptedAt(state, interview.ratingPromptedAt);
+}
+
+function mapResponseEntry(r: {
+  questionId: string;
+  content: string;
+  isFollowup: boolean;
+  strategy?: number | null;
+}): InterviewState['responses'][number] {
+  const mapped: InterviewState['responses'][number] = {
+    questionId: r.questionId,
+    content: r.content,
+    isFollowup: r.isFollowup,
+  };
+  if (r.strategy != null) mapped.strategy = r.strategy;
+  return mapped;
+}
+
+function withRatingPromptedAt(
+  state: InterviewState,
+  ratingPromptedAt?: Date | null
+): InterviewState {
+  if (!ratingPromptedAt) return state;
+  return { ...state, ratingPromptedAt };
 }

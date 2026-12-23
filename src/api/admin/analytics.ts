@@ -1,6 +1,7 @@
 // @no-test-required: covered by tests/admin-shell-csrf.test.ts and tests/e2e/admin-*.e2e.test.ts
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { adminAuth } from '../../middleware/admin-auth.js';
+import { STRATEGY_LABELS } from '../../services/analytics.service.js';
 import { error } from '../../utils/logger.js';
 import { htmlEscape } from './html.js';
 import type { AdminRoutesDeps } from './shared.js';
@@ -14,8 +15,9 @@ const API_PATH = '/admin/api';
  * analytics surfaces (page + JSON data endpoint).
  *
  * These stand apart from the resource CRUD modules: none of them mutates
- * anything, and the analytics page is the only place that composes four
- * `analyticsService` reads plus the template/plan selects in one response.
+ * anything, and the analytics page is the only place that composes the five
+ * `analyticsService` reads (KPIs, status, plan completion, weekly trend and
+ * strategy distribution) plus the template/plan selects in one response.
  */
 export async function registerAnalyticsRoutes(
   fastify: FastifyInstance,
@@ -106,20 +108,32 @@ function registerAnalyticsPage(
     { preHandler: adminAuth },
     async (_r: FastifyRequest, reply: FastifyReply) => {
       try {
-        const [kpis, statusDistribution, planCompletionRates, weeklyTrend, templates, plans] =
-          await Promise.all([
-            analyticsService.getKPIs(),
-            analyticsService.getStatusDistribution(),
-            analyticsService.getPlanCompletionRates(),
-            analyticsService.getWeeklyTrend(),
-            templateRepo.usage.findAllForSelect(),
-            interviewPlanService.findAllForSelect(),
-          ]);
+        const [
+          kpis,
+          statusDistribution,
+          planCompletionRates,
+          weeklyTrend,
+          strategyDistribution,
+          templates,
+          plans,
+        ] = await Promise.all([
+          analyticsService.getKPIs(),
+          analyticsService.getStatusDistribution(),
+          analyticsService.getPlanCompletionRates(),
+          analyticsService.getWeeklyTrend(),
+          analyticsService.getStrategyDistribution(),
+          templateRepo.usage.findAllForSelect(),
+          interviewPlanService.findAllForSelect(),
+        ]);
         return reply.view('analytics/index.njk', {
           kpis,
           statusDistribution,
           planCompletionRates,
           weeklyTrend,
+          strategyDistribution: strategyDistribution.map((entry) => ({
+            ...entry,
+            label: STRATEGY_LABELS[entry.strategy] ?? String(entry.strategy),
+          })),
           templates,
           plans,
         });
@@ -142,15 +156,23 @@ function registerAnalyticsDataApi(
     { preHandler: adminAuth },
     async (_r: FastifyRequest, reply: FastifyReply) => {
       try {
-        const [kpis, statusDistribution, planCompletionRates, weeklyTrend] = await Promise.all([
-          analyticsService.getKPIs(),
-          analyticsService.getStatusDistribution(),
-          analyticsService.getPlanCompletionRates(),
-          analyticsService.getWeeklyTrend(),
-        ]);
+        const [kpis, statusDistribution, planCompletionRates, weeklyTrend, strategyDistribution] =
+          await Promise.all([
+            analyticsService.getKPIs(),
+            analyticsService.getStatusDistribution(),
+            analyticsService.getPlanCompletionRates(),
+            analyticsService.getWeeklyTrend(),
+            analyticsService.getStrategyDistribution(),
+          ]);
         return reply.send({
           success: true,
-          data: { kpis, statusDistribution, planCompletionRates, weeklyTrend },
+          data: {
+            kpis,
+            statusDistribution,
+            planCompletionRates,
+            weeklyTrend,
+            strategyDistribution,
+          },
         });
       } catch (e) {
         const errMsg = e instanceof Error ? e.message : 'Failed to fetch analytics data';

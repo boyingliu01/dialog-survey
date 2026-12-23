@@ -225,6 +225,7 @@ describe('InterviewStateRepository - Missing Coverage Tests', () => {
             // column's @default(0) absorbed every follow-up and no row in production
             // had ever recorded a non-zero depth.
             followupDepth: 0,
+            strategy: null,
           },
         ],
       });

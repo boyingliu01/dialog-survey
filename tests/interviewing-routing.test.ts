@@ -187,7 +187,8 @@ describe('interviewing routing', () => {
       // The transition text must NOT appear: it announces a question that will
       // never be asked.
       expect(result.response).not.toContain('我们进入下一个问题');
-      expect(result.response).toBe('访谈结束，感谢参与！');
+      expect(result.response).toContain('访谈结束，感谢参与！');
+      expect(result.response).toContain('打个分');
     });
   });
 
@@ -236,7 +237,8 @@ describe('interviewing routing', () => {
 
       expect(result.status).toBe('COMPLETED');
       expect(result.response).not.toContain('我再补充问一下刚才那个');
-      expect(result.response).toBe('访谈结束，感谢参与！');
+      expect(result.response).toContain('访谈结束，感谢参与！');
+      expect(result.response).toContain('打个分');
     });
   });
 

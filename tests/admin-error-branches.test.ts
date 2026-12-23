@@ -76,6 +76,7 @@ function failingDeps() {
       getStatusDistribution: fail,
       getPlanCompletionRates: fail,
       getWeeklyTrend: fail,
+      getStrategyDistribution: fail,
       getDashboardPlanProgress: fail,
       getPlanStats: fail,
     },

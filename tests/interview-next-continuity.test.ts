@@ -204,7 +204,8 @@ describe('#203 FOLLOWUP→NEXT coercion: reply and question index describe the s
 
       expect(result.shouldContinue).toBe(false);
       expect(result.status).toBe('COMPLETED');
-      expect(result.response).toBe(mockContent.closingMessage);
+      expect(result.response).toContain(mockContent.closingMessage);
+      expect(result.response).toContain('打个分');
       expect(result.response).not.toContain('能再补充一点吗');
     });
 

@@ -41,6 +41,16 @@ export interface LoadStateOptions {
   userId: string;
 }
 
+/**
+ * M1a (#289): validate a strategy value at the persistence boundary. Only an
+ * integer 1-10 is stored; anything else (including undefined/null, numbers out
+ * of range, fractions, strings, NaN) becomes NULL.
+ */
+export function normalizeStrategyForStorage(value: unknown): number | null {
+  if (typeof value !== 'number') return null;
+  return Number.isInteger(value) && value >= 1 && value <= 10 ? value : null;
+}
+
 const MAX_RETRIES = 3;
 
 /** Terminal statuses: no further conversation, so the end time is meaningful. */
@@ -200,6 +210,9 @@ async function writeFullState(
       maxFollowups: state.maxFollowups,
       nudgeCount: state.nudgeCount,
       ...lifecycleTimestamps(interview, state),
+      ...(state.ratingPromptedAt
+        ? { ratingPromptedAt: interview?.ratingPromptedAt ?? state.ratingPromptedAt }
+        : {}),
       version: { increment: 1 },
     },
   });
@@ -278,6 +291,7 @@ async function appendPendingResponses(
       content: r.content,
       isFollowup: r.isFollowup,
       followupDepth: r.followupDepth ?? 0,
+      strategy: normalizeStrategyForStorage(r.strategy),
     })),
   });
 }
@@ -326,6 +340,7 @@ export class InterviewStateRepository {
                 questionId: r.questionId,
                 content: r.content,
                 isFollowup: r.isFollowup,
+                strategy: normalizeStrategyForStorage(r.strategy),
               })),
             },
           },
@@ -512,6 +527,43 @@ export class InterviewStateRepository {
     }
 
     return mapInterviewToInterviewState(interview);
+  }
+
+  /**
+   * M1a (#288): the latest COMPLETED interview that persisted a rating
+   * invitation, regardless of whether it has already been rated. The caller
+   * decides whether its `respondentRating` is still null.
+   */
+  async findLatestPromptedInterview(userId: string): Promise<{
+    id: string;
+    userId: string;
+    status: string;
+    respondentRating: number | null;
+  } | null> {
+    return this.prisma.interview.findFirst({
+      where: { userId, status: 'COMPLETED', ratingPromptedAt: { not: null } },
+      orderBy: [{ ratingPromptedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, userId: true, status: true, respondentRating: true },
+    });
+  }
+
+  /**
+   * M1a (#288): conditionally store a respondent rating on an unrated prompted
+   * COMPLETED interview. Returns the number of updated rows (0 or 1); callers
+   * never overwrite an existing rating.
+   */
+  async recordRespondentRating(id: string, userId: string, rating: number): Promise<number> {
+    const result = await this.prisma.interview.updateMany({
+      where: {
+        id,
+        userId,
+        status: 'COMPLETED',
+        ratingPromptedAt: { not: null },
+        respondentRating: null,
+      },
+      data: { respondentRating: rating },
+    });
+    return result.count;
   }
 
   /**

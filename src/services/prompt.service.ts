@@ -138,7 +138,7 @@ const TEMPLATES: Record<string, PromptTemplate> = {
 
 {
   "thinking": "分析用户意图和情绪。自检（逐条确认）：1) 我的response中是否只包含一个问题？（计数问号数量，必须≤1）2) 如果是NEXT，response的第一句是否点出了用户回答里的具体内容？3) 我是否添加了用户没说过的细节，或者把总结说成用户原话？",
-  "strategy": "选择的策略编号（1-9）",
+  "strategy": "选择的策略编号（1-10）",
   "action": "NEXT 或 FOLLOWUP 或 END",
   "response": "你的回应内容。NEXT且非最后一问：先承接上一回答的具体内容，再引出下一题，全程只有一个问号；NEXT且最后一问：温暖告别语，不提问；FOLLOWUP：深入追问，只提一个问题，60-120字。"
 }
@@ -199,10 +199,9 @@ const TEMPLATES: Record<string, PromptTemplate> = {
 2. 如果提及，判断情感倾向（positive/negative/neutral）
 3. 提取1-2条最具代表性的原文引用
 4. 如果发现预设维度之外的重要问题，提取为emergentTag
-5. 给出整体满意度评分（1-5，5为最满意）
 
 **返回JSON**：
-{"dimensionTags":[{"dimensionId":"...","label":"...","sentiment":"positive|negative|neutral","quotes":["..."]}],"emergentTags":["..."],"interviewerRating":3}`,
+{"dimensionTags":[{"dimensionId":"...","label":"...","sentiment":"positive|negative|neutral","quotes":["..."]}],"emergentTags":["..."]}`,
     variables: ['dimensions', 'qaPairs'],
   },
 };

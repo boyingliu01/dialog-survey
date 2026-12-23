@@ -111,6 +111,10 @@ describe('AnalysisService', () => {
       await service.analyzeInterview('interview-1');
 
       expect(mockPrisma.analysisReport.create).toHaveBeenCalled();
+      const createArg = mockPrisma.analysisReport.create.mock.calls[0]?.[0] as {
+        data?: Record<string, unknown>;
+      };
+      expect(createArg?.data).not.toHaveProperty('interviewerRating');
     });
 
     /**

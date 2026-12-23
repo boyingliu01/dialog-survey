@@ -17,13 +17,21 @@ const SENTIMENT_LABELS: Record<string, string> = {
 /** Header block of the Markdown report: who was interviewed, and the status. */
 export function reportHeaderLines(
   interview: { userId: string; status: string },
-  inviteeInfo: { name?: string; phone?: string }
+  inviteeInfo: { name?: string; phone?: string },
+  respondentRating?: number | null
 ): string[] {
   const lines = [`- **用户**: ${interview.userId}`];
   if (inviteeInfo.name) lines.push(`- **姓名**: ${inviteeInfo.name}`);
   if (inviteeInfo.phone) lines.push(`- **电话**: ${inviteeInfo.phone}`);
+  lines.push(...ratingHeaderLines(respondentRating));
   lines.push(`- **状态**: ${interview.status}`, '', '---', '', '## 访谈对话记录', '');
   return lines;
+}
+
+/** Header line for the respondent rating; empty when the interview is unrated. */
+function ratingHeaderLines(respondentRating?: number | null): string[] {
+  if (respondentRating == null) return [];
+  return [`- **受访者评分**: ${respondentRating}/5`];
 }
 
 /** The transcript, one labelled block per message. */

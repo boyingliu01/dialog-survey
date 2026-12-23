@@ -59,6 +59,7 @@ describe('interviewingNode - Smart Response Branches', () => {
         action: 'NEXT',
         shouldProceedToNext: true,
         shouldEndInterview: false,
+        strategy: null,
       });
 
       const result = await interviewingNode(createMockState(0), {
@@ -81,6 +82,7 @@ describe('interviewingNode - Smart Response Branches', () => {
         action: 'NEXT',
         shouldProceedToNext: true,
         shouldEndInterview: false,
+        strategy: null,
       });
 
       const result = await interviewingNode(createMockState(3), {
@@ -100,6 +102,7 @@ describe('interviewingNode - Smart Response Branches', () => {
         action: 'FOLLOWUP',
         shouldProceedToNext: false,
         shouldEndInterview: false,
+        strategy: null,
       });
 
       const result = await interviewingNode(createMockState(0, 0), {
@@ -119,6 +122,7 @@ describe('interviewingNode - Smart Response Branches', () => {
         action: 'NEXT',
         shouldProceedToNext: true,
         shouldEndInterview: false,
+        strategy: null,
       });
 
       const result = await interviewingNode(createMockState(0, 2), {
@@ -138,6 +142,7 @@ describe('interviewingNode - Smart Response Branches', () => {
         action: 'END',
         shouldProceedToNext: false,
         shouldEndInterview: true,
+        strategy: null,
       });
 
       // Must be on last question for END to take effect
@@ -160,6 +165,7 @@ describe('interviewingNode - Smart Response Branches', () => {
         action: 'STAY' as 'NEXT' | 'FOLLOWUP' | 'END',
         shouldProceedToNext: false,
         shouldEndInterview: false,
+        strategy: null,
       });
 
       const result = await interviewingNode(createMockState(0, 0), {
@@ -207,6 +213,7 @@ describe('interviewingNode - Smart Response Branches', () => {
         action: 'NEXT',
         shouldProceedToNext: true,
         shouldEndInterview: false,
+        strategy: null,
       });
 
       const stateWithResponses = createMockState(1);

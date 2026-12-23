@@ -21,6 +21,7 @@ import {
   sendReply as sendReplyUnsafe,
 } from '../utils/stream-message-utils.js';
 import { appendRegistration, handleRegistration } from './registration.js';
+import { RATING_THANKS, parseRatingMessage } from './respondent-rating.js';
 import { type TurnGateDeps, streamTurnGatekeeper } from './stream-turn-gatekeeper.js';
 export type {
   StreamMessage,
@@ -377,14 +378,8 @@ export class StreamMessageService {
     retryCount: number,
     prisma?: PrismaClient
   ): Promise<{ success: boolean; response?: string; error?: string }> {
-    // A judge sending the registration keyword is recorded (userId) and acknowledged
-    // without opening an interview, so registration cannot be mistaken for an answer.
-    const registered = await handleRegistration(parsed, {
-      append: appendRegistration,
-      finishWithReply: (webhook, response, interviewId) =>
-        this.finishWithReply(webhook, response, interviewId),
-    });
-    if (registered) return registered;
+    const preTurnHandled = await this.handlePreTurn(parsed);
+    if (preTurnHandled) return preTurnHandled;
 
     const opened = await this.openTurnState(parsed, prisma);
     if ('refusal' in opened) return opened.refusal;
@@ -692,6 +687,70 @@ export class StreamMessageService {
       send: (webhook, content) => this.sendReply(webhook, content),
     });
     return { success: true, response };
+  }
+
+  /**
+   * M1a (#288): pre-turn messages that neither open nor advance an interview,
+   * in priority order: judge registration (existing behaviour), then a pure
+   * respondent rating for the latest prompted COMPLETED interview.
+   */
+  private async handlePreTurn(parsed: {
+    userId: string;
+    content: string;
+    messageId?: string;
+    sessionWebhook?: string;
+  }): Promise<{ success: boolean; response?: string; error?: string } | null> {
+    // A judge sending the registration keyword is recorded (userId) and acknowledged
+    // without opening an interview, so registration cannot be mistaken for an answer.
+    const registered = await handleRegistration(parsed, {
+      append: appendRegistration,
+      finishWithReply: (webhook, response, interviewId) =>
+        this.finishWithReply(webhook, response, interviewId),
+    });
+    if (registered) return registered;
+    return this.tryRespondentRating(parsed);
+  }
+
+  /**
+   * M1a (#288): handle a pure 1-5 rating message before opening/continuing an
+   * interview. Only the latest completed interview that persisted a rating
+   * invitation is eligible, and only while it is unrated; users with an active
+   * interview or without an eligible interview fall through to the normal turn.
+   * The rating is stored on the Interview row only; neither the rating message
+   * nor the thank-you text is written to Message/Response.
+   */
+  private async tryRespondentRating(parsed: {
+    userId: string;
+    content: string;
+    sessionWebhook?: string;
+  }): Promise<{ success: true; response: string } | null> {
+    const rating = parseRatingMessage(parsed.content);
+    if (rating === null) return null;
+    const target = await this.findRatableInterview(parsed.userId);
+    if (!target) return null;
+    await this.repo.recordRespondentRating(target.id, parsed.userId, rating);
+    if (parsed.sessionWebhook) await this.acknowledgeRating(parsed.sessionWebhook);
+    return { success: true, response: RATING_THANKS };
+  }
+
+  /**
+   * M1a (#288): target only the latest prompted COMPLETED interview, and only
+   * when no active interview exists and that latest interview is unrated.
+   */
+  private async findRatableInterview(userId: string): Promise<{ id: string } | null> {
+    if (await this.repo.findActiveInterview(userId)) return null;
+    const latest = await this.repo.findLatestPromptedInterview(userId);
+    if (!latest || latest.respondentRating !== null) return null;
+    return { id: latest.id };
+  }
+
+  /** Best-effort thank-you; a send failure never rolls back the stored rating. */
+  private async acknowledgeRating(webhook: string): Promise<void> {
+    try {
+      await this.sendReply(webhook, RATING_THANKS);
+    } catch {
+      // Ignored on purpose: the rating is already stored and acknowledged to the caller.
+    }
   }
 
   private async resolveDefaultTemplateId(): Promise<string> {

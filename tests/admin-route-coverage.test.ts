@@ -174,6 +174,7 @@ describe('admin-templates route coverage', () => {
         planId: plan.id,
         status: 'COMPLETED',
         completedAt: new Date('2026-01-02T03:04:05Z'),
+        respondentRating: 4,
         messages: {
           create: [
             { role: 'assistant', content: '你好，请介绍一下自己' },
@@ -221,6 +222,8 @@ describe('admin-templates route coverage', () => {
       expect(body).toContain('- **姓名**: 张三');
       expect(body).toContain('- **电话**: 13800000001');
       expect(body).toContain('- **状态**: COMPLETED');
+      expect(body).toContain('- **受访者评分**: 4/5');
+      expect(body).not.toContain('interviewerRating');
       // Transcript: roles are labelled by side, not echoed verbatim.
       expect(body).toContain('**🤖 机器人**：');
       expect(body).toContain('你好，请介绍一下自己');
@@ -352,6 +355,8 @@ describe('admin-templates route coverage', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(res.body).toContain('cov-user-1');
+      expect(res.body).toContain('受访者评分');
+      expect(res.body).toContain('4/5');
     });
 
     it('returns 404 with a Chinese message for an unknown interview', async () => {
@@ -558,11 +563,12 @@ describe('admin-templates route coverage', () => {
         data: Record<string, unknown>;
       };
       expect(body.success).toBe(true);
-      // All four blocks are present, even when the underlying tables are sparse.
+      // All five blocks are present, even when the underlying tables are sparse.
       expect(Object.keys(body.data).sort()).toEqual([
         'kpis',
         'planCompletionRates',
         'statusDistribution',
+        'strategyDistribution',
         'weeklyTrend',
       ]);
     });

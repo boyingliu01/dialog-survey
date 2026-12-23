@@ -43,8 +43,10 @@ export const InterviewStateSchema = z.object({
        * field existed have no such key; readers treat a missing value as 0.
        */
       followupDepth: z.number().optional(),
+      strategy: z.number().optional(),
     })
   ),
+  ratingPromptedAt: z.date().optional(),
   reportGenerated: z.boolean().default(false),
   nudgeCount: z.number().default(0), // 超时提醒计数 (persisted to DB)
   // 多轮对话状态管理字段
@@ -71,6 +73,7 @@ export const InterviewStateSchema = z.object({
         content: z.string(),
         isFollowup: z.boolean().default(false),
         followupDepth: z.number().optional(),
+        strategy: z.number().optional(),
       })
     )
     .default([]), // 待保存回复列表

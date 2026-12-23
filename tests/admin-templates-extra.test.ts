@@ -332,6 +332,29 @@ describe('Admin Templates Routes - Extra Coverage', () => {
 
       await prisma.interview.delete({ where: { id: interviewNoReport.id } });
     });
+
+    it('shows the respondent rating when present and never the model self-rating', async () => {
+      await prisma.interview.update({
+        where: { id: ctx.interview.id },
+        data: { respondentRating: 4 },
+      });
+      try {
+        const response = await ctx.app.inject({
+          method: 'GET',
+          url: `/admin/content/reports/${ctx.interview.id}`,
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toContain('受访者评分');
+        expect(response.body).toContain('4/5');
+        expect(response.body).not.toContain('interviewerRating');
+      } finally {
+        await prisma.interview.update({
+          where: { id: ctx.interview.id },
+          data: { respondentRating: null },
+        });
+      }
+    });
   });
 
   describe('GET /admin/content/plans/:id/all-interviews', () => {
@@ -562,6 +585,9 @@ describe('Admin Templates Routes - Extra Coverage', () => {
 
       expect(response.statusCode).toBe(200);
       expect(response.body).toContain('分析');
+      expect(response.body).toContain('追问策略分布');
+      expect(response.body).toContain('认真回答');
+      expect(response.body).toContain('已答 / 前提已锁定');
     });
   });
 
