@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "source": ".sprint-state/phase-outputs/specification.yaml",
+  "slices": [
+    {
+      "id": "slice-1",
+      "title": "Prisma 字段/索引与加法式迁移",
+      "type": "AFK",
+      "blocked_by": [],
+      "parent_story": "REQ-M1-2",
+      "what_it_delivers": "Response.strategy Int?、Interview.respondentRating Int?、Interview.ratingPromptedAt DateTime?、Interview @@index([userId, status, ratingPromptedAt]) 与迁移 SQL；PGlite 迁移/历史行可读测试。",
+      "acceptance_criteria": [
+        "schema 新增 3 个可空字段与 1 个索引",
+        "迁移 SQL 仅含 3 个 ADD COLUMN 与 1 个 CREATE INDEX",
+        "PGlite 应用 schema/迁移后可写入与读取历史行（新列为 NULL）"
+      ],
+      "effort": "S",
+      "loc_budget": 80,
+      "file_budget": 4,
+      "status": "pending"
+    },
+    {
+      "id": "slice-2",
+      "title": "策略解析、提示词 1–10 与文档",
+      "type": "AFK",
+      "blocked_by": ["slice-1"],
+      "parent_story": "REQ-M1-1",
+      "what_it_delivers": "prompt.service.ts 输出格式 1–10；陈述文档 10 策略；followup.service.ts strategyOf/SmartResponseResult.strategy 精确接受/拒绝规则与单元测试。",
+      "acceptance_criteria": [
+        "prompt 输出格式 1–10 且无 1-9",
+        "文档 10 种策略含第 10 条",
+        "strategyOf 全部接受/拒绝用例（数字/字符串/非法/异常不抛）",
+        "resultFromParsed/nextResult strategy 透传/null"
+      ],
+      "effort": "M",
+      "loc_budget": 140,
+      "file_budget": 5,
+      "status": "pending"
+    },
+    {
+      "id": "slice-3",
+      "title": "Response.strategy 持久化链路",
+      "type": "AFK",
+      "blocked_by": ["slice-1", "slice-2"],
+      "parent_story": "REQ-M1-1",
+      "what_it_delivers": "InterviewState responses/pendingResponses strategy 字段、interviewingNode 写入、mapper 读取、repository append/save 校验持久化与端到端集成测试。",
+      "acceptance_criteria": [
+        "节点 responses 带 strategy → stageAssistantReply pendingResponses → DB 行 strategy",
+        "回退路径 DB strategy 为 NULL",
+        "repository normalizeStrategyForStorage 仅写 1..10 整数否则 NULL",
+        "saveState 往返保留 strategy"
+      ],
+      "effort": "M",
+      "loc_budget": 160,
+      "file_budget": 6,
+      "status": "pending"
+    },
+    {
+      "id": "slice-4",
+      "title": "Analytics 策略分布服务、API 与页面",
+      "type": "AFK",
+      "blocked_by": ["slice-3"],
+      "parent_story": "REQ-M1-1",
+      "what_it_delivers": "analytics.service.ts STRATEGY_LABELS 与 getStrategyDistribution；admin analytics 页面/数据 API 注入；analytics/index.njk 区块；单测与路由测试。",
+      "acceptance_criteria": [
+        "getStrategyDistribution 10 项 1..10、分母/舍入/空数据正确",
+        "API data.strategyDistribution 相等",
+        "页面渲染名称/计数/百分比"
+      ],
+      "effort": "M",
+      "loc_budget": 140,
+      "file_budget": 6,
+      "status": "pending"
+    },
+    {
+      "id": "slice-5",
+      "title": "模型自评移除与显式投影",
+      "type": "AFK",
+      "blocked_by": ["slice-1"],
+      "parent_story": "REQ-M1-2",
+      "what_it_delivers": "prompt/report/analysis 移除 interviewerRating 读写；报告查询显式 select 排除；PDF/Excel/Markdown/详情不含模型自评的测试。",
+      "acceptance_criteria": [
+        "analyzeWithDimensions 提示词不含 interviewerRating",
+        "ReportWithDimensions/parse 忽略 interviewerRating",
+        "AnalysisService 创建报告不写 interviewerRating",
+        "getReportByInterviewId/findRecentReports 显式 select 不含 interviewerRating",
+        "渲染/导出测试断言不含 interviewerRating"
+      ],
+      "effort": "M",
+      "loc_budget": 150,
+      "file_budget": 8,
+      "status": "pending"
+    },
+    {
+      "id": "slice-6",
+      "title": "评分邀请与 ratingPromptedAt 持久化",
+      "type": "AFK",
+      "blocked_by": ["slice-1"],
+      "parent_story": "REQ-M1-2",
+      "what_it_delivers": "RATING_PROMPT 常量与节点完成追加、InterviewState.ratingPromptedAt、mapper、writeFullState 同事务写标记（不覆盖）、saveState 不写标记；测试覆盖非 COMPLETED 不追加、不重复追加、无标记不写、回滚无标记。",
+      "acceptance_criteria": [
+        "COMPLETED 完成消息以 RATING_PROMPT 结尾",
+        "非 COMPLETED 不追加",
+        "state.ratingPromptedAt 已设置时不重复追加/不改标记",
+        "writeFullState 与含邀请消息同事务写 ratingPromptedAt，不覆盖已有值",
+        "saveState 不写 ratingPromptedAt"
+      ],
+      "effort": "M",
+      "loc_budget": 150,
+      "file_budget": 6,
+      "status": "pending"
+    },
+    {
+      "id": "slice-7",
+      "title": "评分拦截与报告展示",
+      "type": "AFK",
+      "blocked_by": ["slice-5", "slice-6"],
+      "parent_story": "REQ-M1-2",
+      "what_it_delivers": "respondent-rating.ts 纯函数、repository 查询/条件更新、stream-message 拦截调用；findByIdForReportDetail/Export 增选 respondentRating、Markdown 头行、report-detail 展示；单测/集成/路由测试。",
+      "acceptance_criteria": [
+        "parseRatingMessage 接受/拒绝用例",
+        "无活跃访谈 + 最近带邀请未评分访谈时写入评分并返回成功文案与感谢",
+        "count=0 不覆盖、不重试、不新建访谈、返回成功",
+        "感谢发送失败不回滚评分不抛错",
+        "已评分/非评分/无符合访谈/有活跃访谈走原流程，不回溯",
+        "不写 Message/Response、不改状态/版本",
+        "报告详情与 Markdown 展示 respondentRating；不存在时不显示"
+      ],
+      "effort": "L",
+      "loc_budget": 220,
+      "file_budget": 10,
+      "status": "pending"
+    },
+    {
+      "id": "slice-8",
+      "title": "全量回归与质量门禁",
+      "type": "AFK",
+      "blocked_by": ["slice-2", "slice-3", "slice-4", "slice-5", "slice-6", "slice-7"],
+      "parent_story": "REQ-M1-1,REQ-M1-2",
+      "what_it_delivers": "全量 npx vitest run、npx tsc --noEmit、npm run lint；修复回归并记录验证事件；阶段总结。",
+      "acceptance_criteria": [
+        "npx vitest run 全绿",
+        "npx tsc --noEmit 通过",
+        "npm run lint 通过"
+      ],
+      "effort": "M",
+      "loc_budget": 60,
+      "file_budget": 2,
+      "status": "pending"
+    }
+  ],
+  "execution_order": ["slice-1", "slice-2", "slice-3", "slice-4", "slice-5", "slice-6", "slice-7", "slice-8"]
+}

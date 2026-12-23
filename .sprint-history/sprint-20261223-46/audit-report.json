@@ -1,0 +1,16 @@
+{
+  "sprint_id": "sprint-20261223-46",
+  "branch": "feat/v2.0",
+  "coverage": {
+    "completed": 6,
+    "total": 6,
+    "pct": 100
+  },
+  "missing_phases": [],
+  "incomplete_phases": [],
+  "warnings": [
+    "Phase 2 (DESIGN) completed but has no duration recorded"
+  ],
+  "errors": [],
+  "verdict": "PASS"
+}

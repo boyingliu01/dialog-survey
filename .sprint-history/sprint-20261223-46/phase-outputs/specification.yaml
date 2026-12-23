@@ -1,0 +1,68 @@
+specification:
+  requirements:
+    - id: REQ-M1-1
+      description: "追问策略 1–10 契约一致（提示词输出格式与陈述文档）；strategyOf 仅接受 1..10 的整数或 /^(?:[1-9]|10)$/ 字符串，其余 null 不抛异常；Response.strategy 落库（成功解析写 strategyOf 结果，失败/回退写 NULL）；AnalyticsService.getStrategyDistribution 返回 10 项 1..10 的 {strategy,count,percentage}（整数舍入）；管理端 analytics API data.strategyDistribution 与页面「追问策略分布」区块按 STRATEGY_LABELS 展示。"
+      priority: high
+    - id: REQ-M1-2
+      description: "模型自评退出质量结论（prompt/parse/ReportWithDimensions/AnalysisService 不写；保留历史列；生产代码不读取/写入/展示；显式 select 排除）；受访者评分：完成回合收尾消息追加 RATING_PROMPT，Interview.respondentRating/ratingPromptedAt 与索引落库；无活跃访谈且最近带邀请已完成访谈未评分时，纯 1–5 评分消息条件更新落库并回复感谢（不写 Message/Response，不新建访谈，发送失败不影响落库）；报告详情与 Markdown 导出展示 respondentRating。"
+      priority: critical
+  acceptance_criteria:
+    - id: AC-M1-01
+      requirement: REQ-M1-1
+      criteria: "generateSmartResponse 提示词输出格式为 1–10 且不再出现 1-9；docs/code-race-8th/01-陈述文档.md 写 10 种策略并列出第 10 条「已答 / 前提已锁定」。"
+      test_type: [unit]
+    - id: AC-M1-02
+      requirement: REQ-M1-1
+      criteria: "strategyOf 对 number 1..10 与 string \"1\"..\"9\"/\"10\" 返回对应数值；0、11、负数、非整数数字、字符串 \"01\"、\"1.0\"、\" 1 \"、\"+1\"、全角数字、布尔、null、对象、数组、NaN/Infinity、缺失返回 null；不抛异常。"
+      test_type: [unit]
+    - id: AC-M1-03
+      requirement: REQ-M1-1
+      criteria: "LLM 成功解析时 Response.strategy 等于 strategyOf 结果（1..10 或 NULL）；LLM 失败/不可解析回退时为 NULL；节点 responses → pendingResponses → DB 落库链路；迁移可应用且历史行可读。"
+      test_type: [unit, integration]
+    - id: AC-M1-04
+      requirement: REQ-M1-1
+      criteria: "getStrategyDistribution() 返回 10 项 1..10（分母为 1..10 有效响应数、整数舍入、空数据全 0）；GET /admin/api/analytics/data 的 data.strategyDistribution 相等；analytics 页面按 STRATEGY_LABELS 渲染名称、计数、百分比。"
+      test_type: [unit, integration]
+    - id: AC-M1-05
+      requirement: REQ-M1-2
+      criteria: "analyzeWithDimensions 提示词不含 interviewerRating；模型返回含 interviewerRating 的 JSON 时 ReportWithDimensions 不含该字段；AnalysisService 创建报告不写 interviewerRating。"
+      test_type: [unit, integration]
+    - id: AC-M1-06
+      requirement: REQ-M1-2
+      criteria: "报告详情/Markdown/PDF/Excel 不展示模型自评；渲染输出断言不含 interviewerRating；生产代码不读取/写入/展示该字段（注释允许）；AnalysisReport 查询显式 select 排除该列。"
+      test_type: [unit, integration]
+    - id: AC-M1-07
+      requirement: REQ-M1-2
+      criteria: "完成消息以 RATING_PROMPT 结尾、非 COMPLETED 不含且重放/恢复不重复；无活跃访谈时 1–5 纯评分消息写入最近带邀请已完成访谈的 respondentRating（仅未评分时）并返回 {success:true,response:'感谢您的评分！'} 且发送感谢；updateMany count=0 不覆盖、不重试、不新建访谈，仍返回成功；感谢发送失败不回滚评分、不抛错；已评分/非评分/无符合条件访谈/有活跃访谈走原流程；不写 Message/Response。"
+      test_type: [unit, integration]
+    - id: AC-M1-08
+      requirement: REQ-M1-2
+      criteria: "报告详情与 Markdown 导出在 respondentRating 存在时展示该评分，不存在时不显示该行；PDF/Excel 不要求展示该字段。"
+      test_type: [unit, integration]
+    - id: AC-M1-09
+      requirement: REQ-M1-2
+      criteria: "迁移仅新增可空列 Response.strategy、Interview.respondentRating、Interview.ratingPromptedAt 与索引 Interview(userId,status,ratingPromptedAt)；历史行保持可读。"
+      test_type: [integration]
+    - id: AC-M1-10
+      requirement: REQ-M1-1,REQ-M1-2
+      criteria: "全量 npx vitest run、npx tsc --noEmit、npm run lint 通过。"
+      test_type: [unit, integration]
+  design_decisions:
+    - id: DD-001
+      title: "策略解析与持久化边界"
+      decision: "strategyOf 仅接受 number 整数 1..10 或 /^(?:[1-9]|10)$/ 字符串；其余 null；repository 持久化层 normalizeStrategyForStorage 仅写 1..10 整数否则 NULL。"
+    - id: DD-002
+      title: "模型自评移除与显式投影"
+      decision: "移除 prompt/parse/type/AnalysisService 写入；保留 AnalysisReport.interviewerRating 历史列；getReportByInterviewId/findRecentReports 显式 select 排除该列，ExportService.findLatestReport 保持显式 4 字段。"
+    - id: DD-003
+      title: "评分邀请与标记"
+      decision: "节点在 result.status=COMPLETED 且 state.ratingPromptedAt 未设置时追加 RATING_PROMPT 并设 ratingPromptedAt；writeFullState 在同一事务持久化完成状态、含邀请消息与标记；saveState 不写标记；投递失败沿用既有 delivered=false/重发。"
+    - id: DD-004
+      title: "评分拦截与每访谈一次"
+      decision: "优先级 报名注册→评分拦截→正常回合；纯评分正则 /^([1-5])(?:\\s*分)?$/u；无活跃访谈；最近带邀请已完成访谈存在且未评分；条件 updateMany 带 id/userId/status/ratingPromptedAt/respondentRating:null；count=0 不覆盖不重试；感谢走纯传输 sendReply；返回成功响应；不设时间窗、不回溯更早访谈。"
+    - id: DD-005
+      title: "展示"
+      decision: "report-detail.njk 显示「受访者评分：N/5」；Markdown 头部追加 `- **受访者评分**: N/5`；两处读实时 Interview（findByIdForReportDetail/Export 增选 respondentRating）；PDF/Excel 不改。"
+    - id: DD-006
+      title: "迁移"
+      decision: "迁移 20261223000000_m1a_strategy_and_respondent_rating 只含 3 个 ADD COLUMN 与 1 个 CREATE INDEX；无 DB CHECK；无删除/改写。"

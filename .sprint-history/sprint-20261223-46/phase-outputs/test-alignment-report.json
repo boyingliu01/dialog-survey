@@ -1,0 +1,81 @@
+{
+  "alignment_status": "PASS",
+  "phase": "2",
+  "score": 100,
+  "spec_path": ".sprint-state/phase-outputs/specification.yaml",
+  "spec_hash": "54a88d399268162b022014540a93dae1db2ccdb3edfc630bc1778bbc4578d762",
+  "head_commit": "2829ffbb3d796cb3516d31ed8db8f1986c84dc7e",
+  "timestamp": "2026-12-23T05:03:48Z",
+  "req_test_mapping": {
+    "REQ-M1-1": [
+      "tests/m1a-strategy.test.ts",
+      "tests/m1a-analytics.test.ts",
+      "tests/m1a-repository.integration.test.ts",
+      "tests/admin-route-coverage.test.ts",
+      "tests/admin-templates-extra.test.ts"
+    ],
+    "REQ-M1-2": [
+      "tests/m1a-rating-prompt.test.ts",
+      "tests/respondent-rating.test.ts",
+      "tests/m1a-repository.integration.test.ts",
+      "tests/m1a-rating-interception.test.ts",
+      "tests/m1a-self-rating.test.ts",
+      "tests/m1a-migration.test.ts",
+      "tests/analysis.test.ts",
+      "tests/report.test.ts",
+      "tests/admin-route-coverage.test.ts",
+      "tests/admin-templates-extra.test.ts"
+    ]
+  },
+  "ac_assertion_mapping": {
+    "AC-M1-01": [
+      "tests/m1a-strategy.test.ts: generateSmartResponse prompt has 1-10 and no 1-9; statement doc has 10 strategies and 已答 / 前提已锁定"
+    ],
+    "AC-M1-02": [
+      "tests/m1a-strategy.test.ts: strategyOf accepts number 1..10 and canonical strings 1..9/10; rejects 0, 11, -1, 1.5, NaN, Infinity, 01, 1.0, whitespace, +1, fullwidth, 10.0, '', true, null, object, array, undefined and missing without throwing"
+    ],
+    "AC-M1-03": [
+      "tests/m1a-strategy.test.ts: structuredFrom/parseLLMResponse strategy flows and capped follow-up retains strategy; invalid/missing gives null",
+      "tests/m1a-rating-prompt.test.ts: interviewingNode writes strategy to current response; fallback leaves strategy absent",
+      "tests/m1a-repository.integration.test.ts: Response.strategy 7 persisted, invalid 11 stored NULL, loadFullState returns strategy, saveState round-trip preserves",
+      "tests/m1a-migration.test.ts: additive migration and Prisma schema declarations"
+    ],
+    "AC-M1-04": [
+      "tests/m1a-analytics.test.ts: ten 1..10 entries, valid-only denominator, 17/33/50 rounding, invalid rows ignored, empty zeros, canonical STRATEGY_LABELS",
+      "tests/admin-route-coverage.test.ts: GET /admin/api/analytics/data includes strategyDistribution key",
+      "tests/admin-templates-extra.test.ts: analytics page renders 追问策略分布, 认真回答 and 已答 / 前提已锁定"
+    ],
+    "AC-M1-05": [
+      "tests/m1a-self-rating.test.ts: analyzeWithDimensions prompt lacks interviewerRating and 满意度评分",
+      "tests/report.test.ts: report parsing ignores a numeric or string interviewerRating from model JSON",
+      "tests/analysis.test.ts: analysisReport.create payload has no interviewerRating"
+    ],
+    "AC-M1-06": [
+      "tests/m1a-self-rating.test.ts: production src scan finds zero interviewerRating references; Markdown header and report-detail.njk rendering behavior",
+      "tests/admin-route-coverage.test.ts: PDF/Excel/detail/Markdown surfaces do not contain interviewerRating and detail/download show respondent rating only",
+      "tests/report.test.ts: no interviewerRating parsed onto ReportWithDimensions"
+    ],
+    "AC-M1-07": [
+      "tests/m1a-rating-prompt.test.ts: COMPLETED closing message ends with RATING_PROMPT and returns ratingPromptedAt; existing marker does not re-append/change marker; non-COMPLETED and fallback do not append",
+      "tests/respondent-rating.test.ts: parseRatingMessage accepts ASCII 1-5 with optional spaces/分 (after trim) and rejects 0, 6, 05, fullwidth, 4.0, 4.5, 分, prose, spaces, 报名; RATING_THANKS exact",
+      "tests/m1a-repository.integration.test.ts: writeFullState writes marker from explicit state without overwriting; no explicit marker leaves NULL; saveState does not write marker; latest prompted query ordering; updateMany count 1 and 0/no overwrite/wrong user/uninvited 0",
+      "tests/m1a-rating-interception.test.ts: pure rating stores rating, returns {success:true,response:'感谢您的评分！'} and sends thanks; webhook failure swallowed; count=0 returns success no retry; active interview falls through; latest rated falls through and creates new; non-pure and no prompted interview fall through; no Message/Response writes"
+    ],
+    "AC-M1-08": [
+      "tests/m1a-self-rating.test.ts: reportHeaderLines includes - **受访者评分**: 4/5 only when present, omits otherwise; template contains respondentRating rendering",
+      "tests/admin-route-coverage.test.ts: report detail and Markdown download include 受访者评分 and 4/5 for fixture respondentRating 4",
+      "tests/admin-templates-extra.test.ts: report detail renders 受访者评分/4/5 for respondentRating 4"
+    ],
+    "AC-M1-09": [
+      "tests/m1a-migration.test.ts: migration has exactly 3 ADD COLUMN + 1 CREATE INDEX, no DROP/DELETE/UPDATE/ALTER COLUMN; schema fields/index present",
+      "tests/m1a-repository.integration.test.ts: PGlite schema creates rows with new nullable columns readable with NULL defaults"
+    ],
+    "AC-M1-10": [
+      "Full regression: npx vitest run (246 files passed, 2846 passed, 4 skipped, exit 0)",
+      "npx tsc --noEmit exit 0; npm run lint exit 0"
+    ]
+  },
+  "misaligned_tests": [],
+  "anti_pattern_detected": false,
+  "errors": []
+}

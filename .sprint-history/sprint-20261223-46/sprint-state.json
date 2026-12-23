@@ -1,0 +1,75 @@
+{
+  "_schema_version": 1,
+  "evidence_schema_version": 2,
+  "id": "sprint-20261223-46",
+  "task_description": "M1a（M1 Sprint 1/2）可观测性与评分：#289 追问策略 1-10 与 Response.strategy 落库/analytics；#288 受访者评分替代模型自评",
+  "phase": 6,
+  "status": "completed",
+  "started_at": "2026-12-23T01:25:45.831Z",
+  "phase_history": [
+    {
+      "phase": 1,
+      "name": "PREP",
+      "status": "completed",
+      "started_at": "2026-12-23T01:25:45.831Z",
+      "completed_at": "2026-12-23T01:30:39.389Z",
+      "duration_seconds": 294
+    },
+    {
+      "phase": 2,
+      "phase_name": "DESIGN",
+      "status": "completed",
+      "started_at": "2026-12-23T04:16:20.927Z",
+      "completed_at": "2026-12-23T04:16:20.927Z",
+      "duration_seconds": 0
+    },
+    {
+      "phase": 3,
+      "phase_name": "BUILD",
+      "status": "completed",
+      "started_at": "2026-12-23T04:16:38.534Z",
+      "completed_at": "2026-12-23T04:45:18.835Z",
+      "duration_seconds": 1720
+    },
+    {
+      "phase": 4,
+      "phase_name": "VERIFY",
+      "status": "completed",
+      "started_at": "2026-12-23T04:45:19.130Z",
+      "completed_at": "2026-12-23T05:05:14.409Z",
+      "duration_seconds": 1195
+    },
+    {
+      "phase": 5,
+      "phase_name": "SHIP",
+      "status": "completed",
+      "started_at": "2026-12-23T05:05:21.511Z",
+      "completed_at": "2026-12-23T05:09:48.498Z",
+      "duration_seconds": 267
+    },
+    {
+      "phase": 6,
+      "phase_name": "CLOSE",
+      "status": "completed",
+      "started_at": "2026-12-23T05:09:48.755Z",
+      "completed_at": "2026-12-23T05:37:12.220Z",
+      "duration_seconds": 1643
+    }
+  ],
+  "isolation": {
+    "worktree_path": "/home/bull/projects/dialog-survey/.agents/worktrees/dsh-34b7303e-8fb5",
+    "branch": "feat/v2.0"
+  },
+  "outputs": {
+    "issues": "#289,#288"
+  },
+  "metrics": {
+    "completed_at": "2026-12-23T05:37:05Z",
+    "merge_base_sha": "4b6fbc929ed1564c7e5976ed242840f8e1e302ab",
+    "shipped_branch": "feat/v2.0",
+    "shipped_commit": "2829ffbb3d796cb3516d31ed8db8f1986c84dc7e",
+    "rework_rate": 0,
+    "total_sprint_commits": 1,
+    "fix_sprint_commits": 0
+  }
+}

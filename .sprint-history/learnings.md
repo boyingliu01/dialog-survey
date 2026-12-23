@@ -100,3 +100,41 @@
 - **Context**: README 版本/Node/What's New 修改导致 `.secrets.baseline` 中 README 行号从 91 变为 85，Gate 8 阻断提交。
 - **Insight**: pre-commit 的 detect-secrets-hook 会就地改写基线行号，但文件未 staged，commit 仍被阻断。
 - **Action**: README 改动后先 `detect-secrets scan --baseline .secrets.baseline && git add .secrets.baseline`，确认 diff 只含行号变化再提交。
+
+## [2026-12-23] Sprint sprint-20261223-46 — M1a VERIFY Learnings
+
+### Pattern: 需求文档把「先选谁、再判什么」与可观察返回契约写成直线步骤
+
+- **Context**: M1a R1 需求评审历经十余轮，反复在「最新带邀请访谈」与「未评分过滤」的先后顺序、`updateMany count=0` 的语义、感谢发送失败/并发的可观察结果上打转。
+- **Insight**: 外部三席只读需求文本；「先选最新带邀请完成访谈，再要求该行未评分；已评分则走既有流程不回溯」与「`{success:true,response:'感谢您的评分！'}` 与发送成败无关」写清后 3/3 收敛。明确把「以持久化标记判定资格、不以投递成功为前提」列为显式取舍后，评审不再要求消除它。
+- **Action**: 需求条目按「优先级 → 条件（按执行顺序）→ 条件更新 where 全列 → 可观察返回 → 失败语义 → 显式取舍」书写；设计评审只把能由测试/工具拦截的实现细节留到 BUILD。
+
+### Pattern: code-walkthrough 材料必须引用被审代码对应的需求原文
+
+- **Context**: M1a 首轮 code-walkthrough 材料写「pure regex」，未引已批准需求条件 1 的「`trim()` 后匹配 `/^([1-5])(?:\s*分)?$/u`」；三席一致把「先 trim 再匹配」判为契约违背（FC-01），尽管实现完全符合已批准需求。
+- **Insight**: 外部评审席位不读仓库，任何省略的需求细节都会被当成默认契约；补充原文后 3/3 APPROVED 且无需改码。缺条件的短摘要会制造假阳性阻塞。
+- **Action**: 提交 code-walkthrough subject 时逐条附带相关已批准需求原文（尤其顺序、边界、正则前处理、事务边界）；不要只写概括词。
+
+### Pattern: Delphi 工具在「有效席位全 APPROVED + 另一席位 ERROR」时会提前停在 67%
+
+- **Context**: M1a code-walkthrough 多次出现 `architecture`（深度推理模型）`finish_reason=length, max_tokens=16000`，其余席位 APPROVED；工具打印 `CONSENSUS REACHED: 67%` 后停止且不写 evidence（缺 resolved_model）。缩短 subject 后仍 ERROR，但重跑 Round 2 全体有效并 3/3 APPROVED，写出 `.code-walkthrough-result.json`。
+- **Insight**: 该错误不是 verdict；只要有一个席位 ERROR 就不能产出合规 evidence，必须重试/缩短材料让评审继续，绝不手写/拼装 evidence。
+- **Action**: 遇到 ERROR 席位先压缩 subject（保留需求原文与关键代码，去掉重复测试清单）再重跑；确认 `.code-walkthrough-result.json` 三席 verdict 均 APPROVED、consensus_ratio=1 后再进入 SHIP。
+
+### Pattern: Gate 3 匿名函数按起始行键控，改动行号可能撞旧基线
+
+- **Context**: 修改 `src/api/admin/analytics.ts` 头部注释/导入后，现有 `(anonymous)` 回调起始行偏移，撞上旧基线 `::(anonymous)@35 = 1` 而被报 `CCN=4 baseline=1`；`reportHeaderLines`、`mapInterviewToInterviewState` 也因新增分支升到 4 > 3。
+- **Insight**: 不触碰基线一样可以过：把新增条件提取为 CCN≤2 的辅助函数（`ratingHeaderLines`、`mapResponseEntry`、`withRatingPromptedAt`、`parseStrategyValue`），并让注释净增一行避开匿名行键碰撞。
+- **Action**: 改动含匿名回调的既有文件前，先模拟 `lizard --csv` 与 `.ccn-baseline.json` 对比，避免插入行造成匿名函数键碰撞；优先提取小函数而不是刷新基线。
+
+### Pattern: Gate 5A 要求新源文件按文件名配对测试
+
+- **Context**: 新增 `src/services/respondent-rating.ts` 时，测试 `tests/m1a-respondent-rating.test.ts` 不被识别（Gate 5A 只认 `${filename}.test.ts` 或 `__tests__/*-${filename}.test.ts`）。
+- **Insight**: 重命名为 `tests/respondent-rating.test.ts` 即通过；无需 `@no-test-required`。
+- **Action**: 新增生产 TS 文件先按 Gate 5A 规则命名测试，再提交。
+
+### Pattern: Gate UI 需要 detector 路径 + 诚实的 .ui-gate-result.json
+
+- **Context**: M1a 改动两个 `.njk` 模板，首次 push 的 Gate UI 因 hooks 目录无 `ui-detector.ts` 报 detector unavailable。将 `XP_GATE_UI_DETECTOR` 指向已安装包的 `lib/ui-detector.ts` 后，检测到 `isUiSprint: true`，要求 `.ui-gate-result.json`（commit、APPROVED、未过期）。
+- **Insight**: `xp-gate ui-review` 在提交后运行会回退扫描全部 tracked 文件，`ui_changes_detected` 不准确；应按实际 push diff 写入两个变更模板，并在浏览器工具缺失时如实标注 `browser_qa: SKIPPED`，用路由级 HTML 测试覆盖而非伪造浏览器验证。
+- **Action**: Web 模板变更时，先按真实 diff 跑 detector，再写 `.ui-gate-result.json`；不要用 `XP_GATE_SKIP_UI_GATES=1` 绕过，除非确实接受风险且填写 ≥10 字符理由。
