@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.22.0](https://github.com/boyingliu01/dialog-survey/compare/v1.21.0...v1.22.0) (2026-12-23)
+
+### Features
+
+* **respondents:** add DingTalk directory import API and admin picker ([9eadce9](https://github.com/boyingliu01/dialog-survey/commit/9eadce91679b59884ff195b9fe2ddcb3e7a9e1c0))
+
+### Bug Fixes
+
+* **db:** guard duplicate interviews before unique index ([7ff1858](https://github.com/boyingliu01/dialog-survey/commit/7ff18587f6795c6f037dc9a7152c0b9de3da1b60))
+* **interview:** persist nudgeCount in saveState so the nudge cap is enforced ([80ba863](https://github.com/boyingliu01/dialog-survey/commit/80ba863bbe35b86912f093e3e5ae3c98440bd06d))
+* **respondents:** serialize inviteeData updates across instances ([12e52ac](https://github.com/boyingliu01/dialog-survey/commit/12e52ac28d449b719f4c3a287c8d30be558400ab))
+
 ## [1.21.0](https://github.com/boyingliu01/dialog-survey/compare/v1.20.0...v1.21.0) (2026-12-22)
 
 ### Features
