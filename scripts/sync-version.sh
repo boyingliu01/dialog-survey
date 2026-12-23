@@ -25,7 +25,9 @@ if [ "${1:-}" = "--list-targets" ]; then
     plugins/opencode/package.json \
     src/npm-package/plugins/claude-code/.claude-plugin/plugin.json \
     src/npm-package/plugins/opencode/package.json \
-    AGENTS.md; do
+    AGENTS.md \
+    README.md \
+    README.zh-CN.md; do
     if [ -e "$target" ]; then
       printf '%s\n' "$target"
     fi
@@ -112,4 +114,24 @@ if [ -f AGENTS.md ]; then
   ' "$NEW_VERSION"
 fi
 
-echo "sync-version: package.json targets and AGENTS.md header set to $NEW_VERSION"
+update_readme_target() {
+  local readme="$1"
+  [ -f "$readme" ] || return 0
+  # shellcheck disable=SC2016
+  node -e '
+    const fs = require("node:fs");
+    const [, target, version] = process.argv;
+    const content = fs.readFileSync(target, "utf8");
+    const updated = content.replace(
+      /badge\/version-[0-9A-Za-z.-]+-blue/g,
+      `badge/version-${version}-blue`
+    );
+    if (updated !== content) fs.writeFileSync(target, updated);
+  ' "$readme" "$NEW_VERSION"
+}
+
+for readme in README.md README.zh-CN.md; do
+  update_readme_target "$readme"
+done
+
+echo "sync-version: package.json targets, AGENTS.md header and README badges set to $NEW_VERSION"

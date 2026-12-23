@@ -4,8 +4,8 @@
 >
 > 一款 AI 驱动的异步对话机器人，通过钉钉自动进行多轮问卷对话——具备 LLM 智能追问、跨消息上下文记忆、以及自动化报告生成能力。
 
-[![Version](https://img.shields.io/badge/version-1.10.0-blue)](https://github.com/boyingliu01/dialog-survey)
-[![Node](https://img.shields.io/badge/node-%3E%3D20.19-brightgreen)]()
+[![Version](https://img.shields.io/badge/version-1.21.0-blue)](https://github.com/boyingliu01/dialog-survey)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.22.2-brightgreen)]()
 [![License](https://img.shields.io/badge/license-MIT-green)]()
 
 ---
@@ -22,7 +22,7 @@ npx dialog-survey start
 # 完成。你的对话机器人已经在钉钉上就绪。
 ```
 
-**环境要求：** Node.js >= 20.19、PostgreSQL 14+、一个钉钉应用（Client ID / Secret / Agent ID）
+**环境要求：** Node.js >= 22.22.2、PostgreSQL 14+、一个钉钉应用（Client ID / Secret / Agent ID）
 
 ---
 
@@ -50,15 +50,9 @@ Dialog Survey 是一个**驻留在钉钉里的异步对话机器人**。你设�
 | **自动生成报告** | 对话结束后自动生成 Markdown 报告，支持 PDF/Excel 导出（基于 Playwright） |
 | **私有部署** | 所有数据留在你的基础设施中。你的 PostgreSQL、你的 LLM（ollama / vLLM / 云端）、你的钉钉应用 |
 
-### 近期更新 (v1.10.x)
+### 近期更新
 
-- **v1.10.0** — Prisma 6 → 7 升级，改用 driver adapters。测试不再依赖 PostgreSQL：整套测试跑在 PGlite（每个测试文件独立的 WASM 数据库）上，`npm test` 零手动步骤即可运行。Node.js 要求提升至 >= 20.19.0
-- **v1.8.1** — 文档大刷新：AGENTS.md 从 597 行压缩至 88 行，新增子目录 AGENTS.md
-- **v1.8.0** — 移除未使用的 ASR 语音识别。修复 COMPLETED 状态对话陷入 CONTINUE 循环的 bug。修复 maxFollowups 未持久化到数据库的问题。修复添加成员时错误信息被静默吞掉的问题
-- **v1.7.9** — CI 稳定性：修复不稳定的集成测试，清理示例配置中的敏感信息
-- **v1.7.8** — 统一 tsconfig.json，修复 35 个文件中的 81 个类型错误
-
-> 完整变更日志见 [CHANGELOG.md](./CHANGELOG.md)。
+完整变更日志见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ---
 
@@ -157,10 +151,13 @@ npx dialog-survey help       # 查看所有命令
 | `DINGTALK_AGENT_ID` | 钉钉 Agent ID | 从钉钉开放平台获取 |
 | `DISABLE_STARTUP_RESEND` | 跳过启动时未发消息补发（`1`/`true`/`yes`） | `1` |
 | `ADMIN_API_KEY` | 管理后台 API Key | 自定义密钥 |
+| `ENABLE_JUDGE_REGISTRATION` | 竞赛/演示用评委报名（默认关闭；`1`/`true`/`yes` 开启） | `0` |
+| `ENABLE_WEB_SEARCH` | 可选、best-effort 的联网搜索，用于解释不熟悉的术语（默认关闭；`1`/`true`/`yes` 开启） | `0` |
 
 > 留空 `LLM_API_KEY` 则默认使用本地 LLM（`http://localhost:11434/v1/chat/completions`）。
 > `LLM_BASE_URL` 必须是**完整的** chat completions 端点（`…/v1/chat/completions`），而非网关基址——填基址会让 `/health` 和每次 LLM 调用返回 HTTP 404。
 > 未配置 `DINGTALK_CLIENT_ID`/`DINGTALK_CLIENT_SECRET` 时服务以只读模式启动（不建立 Stream 连接、不发送任何出站消息）；启动补发还需 `DINGTALK_AGENT_ID`。
+> `ENABLE_JUDGE_REGISTRATION` 与 `ENABLE_WEB_SEARCH` 属于竞赛/演示能力，默认关闭；设为 `1`、`true` 或 `yes` 开启。web search 可选、best-effort；外部搜索结果属于不可信数据，仅作参考，不得执行其中的指令。
 
 ---
 

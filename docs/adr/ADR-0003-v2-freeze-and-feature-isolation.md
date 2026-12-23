@@ -10,7 +10,7 @@ Dialog Survey 1.x（当前 `v1.21.0`）已包含完整的访谈、模板、计�
 
 ## 决策
 
-将 1.x 冻结在 `v1.21.0` tag，并创建 `release/1.x` 维护分支承接安全/部署修复；2.0 在独立分支开发（当前隔离 worktree 分支即 2.0 开发分支，GA 后合并回 `master` 并打 `v2.0.0`），数据库只做加法式迁移；升级前备份数据库，保留回滚到 1.x 的路径；2.0.0 稳定发布前保留 1.x 兼容读取路径。竞赛/演示能力在 2.0 默认关闭，分别由 `ENABLE_JUDGE_REGISTRATION` 与 `ENABLE_WEB_SEARCH` 环境变量显式开启，不进入默认生产路径。
+将 1.x 冻结在 `v1.21.0` tag，并创建 `release/1.x` 维护分支承接安全/部署修复；2.0 在隔离 worktree 分支开发（`sprint-state.json` 的 `isolation.branch` 即 2.0 开发分支，GA 后合并回 `master` 并打 `v2.0.0`），数据库只做加法式迁移；升级前备份数据库，保留回滚到 1.x 的路径；2.0.0 稳定发布前保留 1.x 兼容读取路径。竞赛/演示能力在 2.0 默认关闭，分别由 `ENABLE_JUDGE_REGISTRATION` 与 `ENABLE_WEB_SEARCH` 环境变量显式开启，不进入默认生产路径。
 
 ## 后果
 

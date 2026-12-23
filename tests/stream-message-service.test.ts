@@ -468,6 +468,45 @@ describe('StreamMessageService', () => {
       expect(mockFetch).toHaveBeenCalled();
     });
 
+    it('treats 报名 as a normal interview message when judge registration is disabled', async () => {
+      const original = process.env['ENABLE_JUDGE_REGISTRATION'];
+      delete process.env['ENABLE_JUDGE_REGISTRATION'];
+      try {
+        mockRepo.findActiveInterview.mockResolvedValueOnce(null);
+        mockRepo.createInterview.mockResolvedValueOnce('interview-new');
+        mockRepo.saveFullState.mockResolvedValueOnce({
+          success: true,
+          messageIds: [],
+          newVersion: 2,
+        });
+        vi.mocked(runInterviewGraph).mockResolvedValueOnce({
+          response: '请问您想聊什么？',
+          nextState: { ...baseState, interviewId: 'interview-new', status: 'ACTIVE' },
+        });
+        mockFetch.mockResolvedValueOnce({ ok: true });
+
+        const message: StreamMessage = {
+          specVersion: '1.0',
+          type: 'CALLBACK',
+          headers: { topic: 'chat', messageId: 'msg-reg-off', time: '2024-01-01T00:00:00Z' },
+          data: JSON.stringify({
+            senderStaffId: 'user-reg-off',
+            text: { content: '报名' },
+            sessionWebhook: 'https://oapi.dingtalk.com',
+          }),
+        };
+
+        const result = await service.processStreamMessage(message);
+
+        expect(result.success).toBe(true);
+        expect(runInterviewGraph).toHaveBeenCalled();
+        expect(result.response).not.toContain('已收到报名');
+      } finally {
+        if (original === undefined) delete process.env['ENABLE_JUDGE_REGISTRATION'];
+        else process.env['ENABLE_JUDGE_REGISTRATION'] = original;
+      }
+    });
+
     /**
      * @test bugfix-use-pending-interview
      * @intent 修复Bug: 当用户已有预创建的PENDING访谈时，应使用它而非创建新的

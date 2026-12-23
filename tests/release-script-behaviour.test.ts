@@ -392,6 +392,108 @@ describe.skipIf(!capable)(
       expect(after).toBe(before);
       expect(after).toBe('/nonexistent/hooks');
     });
+
+    it('refuses to release when README.md carries a stale version badge', () => {
+      const fixture = makeFixture({ version: '1.10.0' });
+      writeFileSync(
+        join(fixture.dir, 'README.md'),
+        '[![Version](https://img.shields.io/badge/version-1.9.9-blue)]()\n'
+      );
+      writeFileSync(
+        join(fixture.dir, 'README.zh-CN.md'),
+        '[![Version](https://img.shields.io/badge/version-1.10.0-blue)]()\n'
+      );
+
+      const { status, output } = fixture.run();
+
+      expect(status).not.toBe(0);
+      expect(output).toMatch(/README\.md badge \(1\.9\.9\) != VERSION \(1\.10\.0\)/);
+      expect(output).not.toMatch(/README\.zh-CN\.md badge/);
+    });
+
+    it('refuses to release when README.zh-CN.md carries a stale version badge', () => {
+      const fixture = makeFixture({ version: '1.10.0' });
+      writeFileSync(
+        join(fixture.dir, 'README.md'),
+        '[![Version](https://img.shields.io/badge/version-1.10.0-blue)]()\n'
+      );
+      writeFileSync(
+        join(fixture.dir, 'README.zh-CN.md'),
+        '[![Version](https://img.shields.io/badge/version-1.8.0-blue)]()\n'
+      );
+
+      const { status, output } = fixture.run();
+
+      expect(status).not.toBe(0);
+      expect(output).toMatch(/README\.zh-CN\.md badge \(1\.8\.0\) != VERSION \(1\.10\.0\)/);
+    });
+
+    it('does not fail precheck on README badges when both match VERSION', () => {
+      const fixture = makeFixture({ version: '1.10.0' });
+      writeFileSync(
+        join(fixture.dir, 'README.md'),
+        '[![Version](https://img.shields.io/badge/version-1.10.0-blue)]()\n'
+      );
+      writeFileSync(
+        join(fixture.dir, 'README.zh-CN.md'),
+        '[![Version](https://img.shields.io/badge/version-1.10.0-blue)]()\n'
+      );
+
+      const { output } = fixture.run();
+
+      expect(output).not.toMatch(/README(\.zh-CN)?\.md badge/);
+    });
+
+    it('fails postcheck when a README badge does not match VERSION', () => {
+      const fixture = makeFixture({ version: '1.10.0' });
+      writeFileSync(
+        join(fixture.dir, 'README.md'),
+        '[![Version](https://img.shields.io/badge/version-1.9.9-blue)]()\n'
+      );
+      writeFileSync(
+        join(fixture.dir, 'README.zh-CN.md'),
+        '[![Version](https://img.shields.io/badge/version-1.10.0-blue)]()\n'
+      );
+      writeFileSync(join(fixture.dir, 'CHANGELOG.md'), '# Changelog\n\n## 1.10.0\n');
+      const before = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: fixture.dir,
+        encoding: 'utf8',
+      }).trim();
+      execFileSync('git', ['add', '-A'], { cwd: fixture.dir });
+      execFileSync('git', ['commit', '--quiet', '--no-verify', '-m', 'chore(release): v1.10.0'], {
+        cwd: fixture.dir,
+      });
+
+      const { status, output } = runVerify(fixture, { headBefore: before });
+
+      expect(status).not.toBe(0);
+      expect(output).toMatch(/README\.md version badge does not match VERSION \(1\.10\.0\)/);
+    });
+
+    it('does not report a README badge error when both badges match VERSION', () => {
+      const fixture = makeFixture({ version: '1.10.0' });
+      writeFileSync(
+        join(fixture.dir, 'README.md'),
+        '[![Version](https://img.shields.io/badge/version-1.10.0-blue)]()\n'
+      );
+      writeFileSync(
+        join(fixture.dir, 'README.zh-CN.md'),
+        '[![Version](https://img.shields.io/badge/version-1.10.0-blue)]()\n'
+      );
+      writeFileSync(join(fixture.dir, 'CHANGELOG.md'), '# Changelog\n\n## 1.10.0\n');
+      const before = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: fixture.dir,
+        encoding: 'utf8',
+      }).trim();
+      execFileSync('git', ['add', '-A'], { cwd: fixture.dir });
+      execFileSync('git', ['commit', '--quiet', '--no-verify', '-m', 'chore(release): v1.10.0'], {
+        cwd: fixture.dir,
+      });
+
+      const { output } = runVerify(fixture, { headBefore: before });
+
+      expect(output).not.toMatch(/README(\.zh-CN)?\.md version badge/);
+    });
   },
   // Windows + three AV layers scan every spawned git/bash process, so these
   // release.sh runs routinely land at 12-64s per case — well past the 30s global

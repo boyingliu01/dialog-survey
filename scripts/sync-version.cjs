@@ -49,7 +49,12 @@ const PACKAGE_TARGETS = [
 /** The AGENTS.md header is the one non-package target in the fan-out. */
 const AGENTS_TARGET = 'AGENTS.md';
 
+/** README files carry a shields.io version badge that must follow VERSION. */
+const README_TARGETS = ['README.md', 'README.zh-CN.md'];
+
 const VERSION_PATTERN = /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/;
+
+const README_BADGE_PATTERN = /badge\/version-[0-9A-Za-z.-]+-blue/g;
 
 /**
  * Anchored single-line header match: a leading blockquote metadata line (`> ...`)
@@ -79,7 +84,7 @@ function fail(message) {
  * not be advertised, or the hook would `git add` non-existent files.
  */
 function listExistingTargets() {
-  const existing = [...PACKAGE_TARGETS, AGENTS_TARGET].filter((target) =>
+  const existing = [...PACKAGE_TARGETS, AGENTS_TARGET, ...README_TARGETS].filter((target) =>
     fs.existsSync(path.join(root, target))
   );
   if (existing.length > 0) {
@@ -154,6 +159,25 @@ function updateAgentsHeader(version) {
 }
 
 /**
+ * Refresh the shields.io version badge in a README when the file exists.
+ *
+ * Absent files are skipped (a repository may only ship one language). The
+ * replacement is idempotent: when the badge already carries the target version
+ * the file is left untouched.
+ */
+function updateReadmeTarget(target, version) {
+  const full = path.join(root, target);
+  if (!fs.statSync(full, { throwIfNoEntry: false })?.isFile()) {
+    return;
+  }
+  const content = fs.readFileSync(full, 'utf8');
+  const updated = content.replace(README_BADGE_PATTERN, `badge/version-${version}-blue`);
+  if (updated !== content) {
+    fs.writeFileSync(full, updated);
+  }
+}
+
+/**
  * Refuse to start unless every precondition holds. The fan-out mutates several files, so
  * validating up front keeps a failure from leaving a partially-applied release state: a
  * missing or malformed AGENTS.md header would otherwise abort AFTER package.json had
@@ -171,6 +195,16 @@ function assertPreconditionsMet() {
   }
 }
 
+function syncVersionTargets(version) {
+  for (const target of PACKAGE_TARGETS) {
+    updatePackageTarget(target, version);
+  }
+  updateAgentsHeader(version);
+  for (const target of README_TARGETS) {
+    updateReadmeTarget(target, version);
+  }
+}
+
 function main() {
   // Pure query mode for the pre-commit hook: no validation, no writes. Mirrors the .sh,
   // which only inspects the first argument.
@@ -181,14 +215,10 @@ function main() {
 
   const version = readVersion();
   assertPreconditionsMet();
-
-  for (const target of PACKAGE_TARGETS) {
-    updatePackageTarget(target, version);
-  }
-  updateAgentsHeader(version);
+  syncVersionTargets(version);
 
   process.stdout.write(
-    `sync-version: package.json targets and AGENTS.md header set to ${version}\n`
+    `sync-version: package.json targets, AGENTS.md header and README badges set to ${version}\n`
   );
 }
 

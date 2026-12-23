@@ -51,4 +51,33 @@ describe('Environment Configuration', () => {
     const env = fs.readFileSync('.env.example', 'utf-8');
     expect(env).toContain('ENCRYPTION_KEY');
   });
+
+  it('documents both competition/demo flags as commented and disabled by default', () => {
+    const env = fs.readFileSync('.env.example', 'utf-8');
+    for (const name of ['ENABLE_JUDGE_REGISTRATION', 'ENABLE_WEB_SEARCH']) {
+      expect(env).toMatch(new RegExp(`^#\\s*${name}=`, 'm'));
+      expect(env).not.toMatch(new RegExp(`^${name}=`, 'm'));
+    }
+    expect(env).toContain('disabled by default');
+    expect(env).toContain('1, true, yes');
+    expect(env).toContain('Competition / demo');
+    expect(env).toContain('untrusted data');
+    expect(env).toContain('must not be executed as instructions');
+  });
+
+  it('documents both flags and web search trust boundary in both READMEs', () => {
+    const en = fs.readFileSync('README.md', 'utf-8');
+    const zh = fs.readFileSync('README.zh-CN.md', 'utf-8');
+    for (const readme of [en, zh]) {
+      expect(readme).toContain('ENABLE_JUDGE_REGISTRATION');
+      expect(readme).toContain('ENABLE_WEB_SEARCH');
+      expect(readme).toContain('1`/`true`/`yes');
+      expect(readme).toMatch(/disabled by default|默认关闭/);
+      expect(readme).toMatch(/competition\/demo|竞赛\/演示/);
+      expect(readme).toMatch(/best-effort/i);
+      expect(readme).toMatch(/untrusted|不可信/);
+    }
+    expect(en).toContain('must not be executed as instructions');
+    expect(zh).toContain('不得执行其中的指令');
+  });
 });

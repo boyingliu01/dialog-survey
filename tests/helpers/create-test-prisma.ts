@@ -1,3 +1,4 @@
+import type { PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaClient } from '../../src/utils/prisma-client.js';
 import { createTestPglite } from './pglite-template.js';
@@ -30,4 +31,19 @@ export async function getSharedTestPrisma(): Promise<PrismaClient> {
  */
 export async function createTestPrisma(): Promise<PrismaClient> {
   return buildClient();
+}
+
+/**
+ * Prisma client paired with the underlying PGlite connection.
+ *
+ * Used by tests that seed through Prisma and then run SQL on the SAME
+ * connection (for example the baseline metrics script).
+ */
+export async function createTestPrismaWithPglite(): Promise<{
+  prisma: PrismaClient;
+  pglite: PGlite;
+}> {
+  const pglite = await createTestPglite();
+  const prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) });
+  return { prisma, pglite };
 }

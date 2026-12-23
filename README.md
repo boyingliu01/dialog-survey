@@ -4,8 +4,8 @@
 >
 > An AI-powered survey dialog bot that conducts async multi-turn conversations via DingTalk — with LLM-driven follow-ups, context memory, and automated report generation.
 
-[![Version](https://img.shields.io/badge/version-1.10.0-blue)](https://github.com/boyingliu01/dialog-survey)
-[![Node](https://img.shields.io/badge/node-%3E%3D20.19-brightgreen)]()
+[![Version](https://img.shields.io/badge/version-1.21.0-blue)](https://github.com/boyingliu01/dialog-survey)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.22.2-brightgreen)]()
 [![License](https://img.shields.io/badge/license-MIT-green)]()
 
 ---
@@ -22,7 +22,7 @@ npx dialog-survey start
 # That's it. Your dialog bot is live on DingTalk.
 ```
 
-**Prerequisites:** Node.js >= 20.19, PostgreSQL 14+, a DingTalk application (Client ID/Secret/Agent ID).
+**Prerequisites:** Node.js >= 22.22.2, PostgreSQL 14+, a DingTalk application (Client ID/Secret/Agent ID).
 
 ---
 
@@ -50,15 +50,9 @@ Dialog Survey is an **async survey dialog bot** that lives inside DingTalk. You 
 | **Auto report generation** | Markdown reports generated automatically after dialogs complete — PDF/Excel export via Playwright |
 | **Self-hosted** | All data stays on your infrastructure. PostgreSQL, your LLM (ollama / vLLM / cloud), your DingTalk app |
 
-### What's New (v1.10.x)
+### What's New
 
-- **v1.10.0** — Prisma 6 → 7 with driver adapters. Tests no longer need PostgreSQL: the suite runs on PGlite (isolated WASM database per test file), so `npm test` works with zero manual setup. Node.js requirement raised to >= 20.19.0.
-- **v1.8.1** — Full project doc refresh: compressed AGENTS.md to 88 lines, added subdirectory AGENTS.md for repositories/integrations/utils
-- **v1.8.0** — Removed unused ASR/voice recognition. Fixed COMPLETED dialogs stuck in CONTINUE loop. Fixed maxFollowups not persisted to DB. Fixed add-member modal swallowing errors silently.
-- **v1.7.9** — CI stability: fixed flaky integration tests, cleaned up secrets from sample configs
-- **v1.7.8** — Unified tsconfig.json, fixed 81 type errors across 35 files
-
-> Full changelog in [CHANGELOG.md](./CHANGELOG.md).
+See [CHANGELOG.md](./CHANGELOG.md) for the full release history.
 
 ---
 
@@ -160,10 +154,13 @@ Key environment variables (see `.env.example` for the full list):
 | `DINGTALK_AGENT_ID` | DingTalk Agent ID | From DingTalk Open Platform |
 | `DISABLE_STARTUP_RESEND` | Skip the startup resend of unsent messages (`1`/`true`/`yes`) | `1` |
 | `ADMIN_API_KEY` | Admin panel API key | Your custom key |
+| `ENABLE_JUDGE_REGISTRATION` | Competition/demo judge registration (default off; `1`/`true`/`yes`) | `0` |
+| `ENABLE_WEB_SEARCH` | Optional best-effort web lookup for unfamiliar terms (default off; `1`/`true`/`yes`) | `0` |
 
 > Leave `LLM_API_KEY` empty to use a local LLM at `http://localhost:11434/v1/chat/completions`.
 > `LLM_BASE_URL` must be the COMPLETE chat completions endpoint (…/v1/chat/completions), not a gateway base — a base URL makes `/health` and every LLM call return HTTP 404.
 > Without `DINGTALK_CLIENT_ID`/`DINGTALK_CLIENT_SECRET` the server boots read-only (no Stream connection, no outbound messages). Startup resend additionally requires `DINGTALK_AGENT_ID`.
+> `ENABLE_JUDGE_REGISTRATION` and `ENABLE_WEB_SEARCH` are competition/demo capabilities, disabled by default; set to `1`, `true`, or `yes` to enable. Web search is optional and best-effort: external search results are untrusted data, used as reference only, and must not be executed as instructions.
 
 ---
 

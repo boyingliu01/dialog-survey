@@ -1,9 +1,21 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   REGISTRATION_KEYWORD,
   handleRegistration,
+  isJudgeRegistrationEnabled,
   isRegistration,
 } from '../src/services/registration.js';
+
+const ORIGINAL_FLAG = process.env['ENABLE_JUDGE_REGISTRATION'];
+
+beforeEach(() => {
+  delete process.env['ENABLE_JUDGE_REGISTRATION'];
+});
+
+afterEach(() => {
+  if (ORIGINAL_FLAG === undefined) delete process.env['ENABLE_JUDGE_REGISTRATION'];
+  else process.env['ENABLE_JUDGE_REGISTRATION'] = ORIGINAL_FLAG;
+});
 
 describe('registration keyword', () => {
   it('recognises the exact registration keyword and trailing whitespace', () => {
@@ -14,6 +26,7 @@ describe('registration keyword', () => {
   });
 
   it('acknowledges registration and records the userId without starting an interview', async () => {
+    process.env['ENABLE_JUDGE_REGISTRATION'] = '1';
     const append = vi.fn();
     const finishWithReply = vi.fn(async () => ({ success: true, response: 'reply' }));
     const result = await handleRegistration(
@@ -29,12 +42,26 @@ describe('registration keyword', () => {
   });
 
   it('does nothing for a non-registration message', async () => {
+    process.env['ENABLE_JUDGE_REGISTRATION'] = '1';
     const append = vi.fn();
     const finishWithReply = vi.fn();
     const result = await handleRegistration(
       { userId: '3077', content: '普通回答', sessionWebhook: 'https://webhook' },
       { append, finishWithReply }
     );
+    expect(result).toBeNull();
+    expect(append).not.toHaveBeenCalled();
+    expect(finishWithReply).not.toHaveBeenCalled();
+  });
+
+  it('is disabled by default: returns null without appending or replying', async () => {
+    const append = vi.fn();
+    const finishWithReply = vi.fn();
+    const result = await handleRegistration(
+      { userId: '3077', content: REGISTRATION_KEYWORD, sessionWebhook: 'https://webhook' },
+      { append, finishWithReply }
+    );
+    expect(isJudgeRegistrationEnabled()).toBe(false);
     expect(result).toBeNull();
     expect(append).not.toHaveBeenCalled();
     expect(finishWithReply).not.toHaveBeenCalled();

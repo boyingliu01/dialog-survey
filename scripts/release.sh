@@ -37,6 +37,34 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
 }
 cd "$ROOT"
 
+# --- README badge helpers ------------------------------------------------------
+# README version badges are a second copy of VERSION. Both READMEs are optional
+# in a fixture, but when present their badge must agree with VERSION before the
+# release starts and after it completes.
+readme_badge_version() {
+  local file="$1"
+  local match
+  match="$(LC_ALL=C grep -oE 'badge/version-[0-9A-Za-z.-]+-blue' "$file" 2>/dev/null | head -n 1 || true)"
+  [ -n "$match" ] || return 1
+  printf '%s\n' "${match#badge/version-}" | sed 's/-blue$//'
+}
+
+check_readme_badge() {
+  local file="$1"
+  local expected="$2"
+  [ -f "$file" ] || return 0
+  local actual
+  if ! actual="$(readme_badge_version "$file")"; then
+    echo "release: $file has no version badge" >&2
+    return 1
+  fi
+  if [ "$actual" != "$expected" ]; then
+    echo "release: $file badge ($actual) != VERSION ($expected)" >&2
+    return 1
+  fi
+  return 0
+}
+
 # --- Post-release verification -------------------------------------------------
 # The pre-check cannot detect that the release itself misbehaved: it runs before,
 # and it only proves VERSION and package.json agreed at that moment. If the
@@ -95,6 +123,11 @@ run_post_release_check() {
   elif [ "$POST_AGENTS" != "v$POST_VERSION" ]; then
     fail_post "AGENTS.md ($POST_AGENTS) != VERSION (v$POST_VERSION)"
   fi
+  for readme in README.md README.zh-CN.md; do
+    if [ -f "$readme" ] && ! check_readme_badge "$readme" "$POST_VERSION"; then
+      fail_post "$readme version badge does not match VERSION ($POST_VERSION)"
+    fi
+  done
 
   # 2. There must BE a release commit, and it must carry the version records.
   #    Verify the commit explicitly rather than assuming HEAD moved: a release whose
@@ -251,6 +284,13 @@ if [ "$FILE_VERSION" != "$PKG_VERSION" ]; then
   echo "release: reconcile them first (VERSION is written by the after:bump hook)." >&2
   exit 1
 fi
+
+for readme in README.md README.zh-CN.md; do
+  if ! check_readme_badge "$readme" "$FILE_VERSION"; then
+    echo "release: refusing to release from an inconsistent tree." >&2
+    exit 1
+  fi
+done
 
 # Pre-flight: an absent GITHUB_TOKEN makes release-it skip the GitHub Release and
 # still exit 0. Measured: with github.release=true and no token, release-it prints

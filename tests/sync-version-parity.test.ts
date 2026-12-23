@@ -153,8 +153,14 @@ describe('sync-version .sh/.cjs parity', () => {
       .split('\n')
       .filter((line) => line !== '');
 
-    // The live repository ships exactly these three of the canonical fan-out targets.
-    expect(liveTargets).toEqual(['package.json', 'package-lock.json', 'AGENTS.md']);
+    // The live repository ships these canonical fan-out targets (including both READMEs).
+    expect(liveTargets).toEqual([
+      'package.json',
+      'package-lock.json',
+      'AGENTS.md',
+      'README.md',
+      'README.zh-CN.md',
+    ]);
     for (const target of liveTargets) {
       expect(existsSync(join(repoRoot, target))).toBe(true);
     }

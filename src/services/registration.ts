@@ -10,11 +10,17 @@
 
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { isEnvFlagEnabled } from '../utils/env-flag.js';
 import { error, info } from '../utils/logger.js';
 import type { ProcessResult } from '../utils/stream-message-utils.js';
 
 /** The exact keyword a judge sends to register. */
 export const REGISTRATION_KEYWORD = '报名';
+
+/** True when the competition/demo judge-registration feature is enabled. */
+export function isJudgeRegistrationEnabled(): boolean {
+  return isEnvFlagEnabled('ENABLE_JUDGE_REGISTRATION');
+}
 
 /** Where registrations are appended; override with REGISTRATION_FILE. */
 export function registrationFile(): string {
@@ -64,6 +70,7 @@ export async function handleRegistration(
   parsed: { userId: string; content: string; sessionWebhook?: string },
   deps: RegistrationDeps
 ): Promise<ProcessResult | null> {
+  if (!isJudgeRegistrationEnabled()) return null;
   if (!isRegistration(parsed.content)) return null;
 
   const record: RegistrationRecord = { userId: parsed.userId, at: new Date().toISOString() };
