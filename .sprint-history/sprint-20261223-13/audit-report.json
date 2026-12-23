@@ -1,0 +1,14 @@
+{
+  "sprint_id": "sprint-20261223-13",
+  "branch": "feat/v2.0",
+  "coverage": {
+    "completed": 6,
+    "total": 6,
+    "pct": 100
+  },
+  "missing_phases": [],
+  "incomplete_phases": [],
+  "warnings": [],
+  "errors": [],
+  "verdict": "PASS"
+}

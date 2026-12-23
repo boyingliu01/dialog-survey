@@ -1,0 +1,113 @@
+{
+  "alignment_status": "PASS",
+  "phase": "2",
+  "score": 100,
+  "spec_path": ".sprint-state/phase-outputs/specification.yaml",
+  "spec_hash": "191f2be68d9a99e232f42455ffcaeee0453b02873f7441da32391c2701f3b03f",
+  "head_commit": "a5b10107c0dc54e16ebe42c83bf65e613d884dbd",
+  "timestamp": "2026-12-23T10:02:55Z",
+  "req_test_mapping": {
+    "REQ-M1B-1": [
+      "tests/consent-policy.test.ts",
+      "tests/template-publish-validator.test.ts",
+      "tests/m1b-template-publish.integration.test.ts",
+      "tests/templates-api.test.ts",
+      "tests/template-repository.integration.test.ts",
+      "tests/admin-route-coverage.test.ts",
+      "tests/e2e/admin-template-crud.e2e.test.ts",
+      "tests/e2e/admin-ui-coverage.e2e.test.ts"
+    ],
+    "REQ-M1B-2": [
+      "tests/consent-policy.test.ts",
+      "tests/stream-message-first-turn.test.ts",
+      "tests/m1b-stream-withdrawal.integration.test.ts",
+      "tests/interview-state-repository.integration.test.ts",
+      "tests/interview-state-repository.test.ts",
+      "tests/batch-import.test.ts",
+      "tests/interview-plan-import-members.test.ts",
+      "tests/interview-plan-members.test.ts",
+      "tests/analytics.service.test.ts"
+    ],
+    "REQ-M1B-3": [
+      "tests/m1b-stream-withdrawal.integration.test.ts",
+      "tests/m1b-artifact-retention.integration.test.ts",
+      "tests/consent-policy.test.ts"
+    ],
+    "REQ-M1B-4": [
+      "tests/m1b-artifact-retention.integration.test.ts",
+      "tests/artifact-storage.test.ts",
+      "tests/artifact-registry.service.test.ts",
+      "tests/retention-cleanup.service.test.ts",
+      "tests/user-lock.test.ts",
+      "tests/interview-status.test.ts"
+    ],
+    "REQ-M1B-5": [
+      "tests/report.test.ts",
+      "tests/report-anonymizer.test.ts",
+      "tests/export-anonymizer.test.ts",
+      "tests/export.service.test.ts",
+      "tests/export.integration.test.ts",
+      "tests/export-html-rendering.test.ts",
+      "tests/admin-route-coverage.test.ts"
+    ]
+  },
+  "ac_assertion_mapping": {
+    "AC-M1B-01": [
+      "tests/m1b-artifact-retention.integration.test.ts: additive migration/enum/columns/GeneratedArtifact + AWAITING_CONSENT snapshot creation + audit/anonymize flow",
+      "tests/consent-policy.test.ts: active/terminal sets/reserved prefix/default snapshot",
+      "tests/interview-state-repository.integration.test.ts: AWAITING_CONSENT create/findActive",
+      "tests/interview-state-repository.test.ts: findActive status set",
+      "tests/batch-import.test.ts / interview-plan-import-members.test.ts: member import creates AWAITING_CONSENT"
+    ],
+    "AC-M1B-02": [
+      "tests/consent-policy.test.ts: admin flat form/reton fields and half input 422 messages",
+      "tests/e2e/admin-ui-coverage.e2e.test.ts: template edit form echo/save"
+    ],
+    "AC-M1B-03": [
+      "tests/template-publish-validator.test.ts: exact publish error messages",
+      "tests/m1b-template-publish.integration.test.ts: PUBLISHED write invariant, rejection preservation, legacy archive",
+      "tests/templates-api.test.ts / template-repository.integration.test.ts / admin-route-coverage.test.ts: valid publish and status updates"
+    ],
+    "AC-M1B-04": [
+      "tests/consent-policy.test.ts: defaults/sanitize/strict snapshot/legacy fallback fail-closed per field",
+      "tests/m1b-artifact-retention.integration.test.ts: invalid non-null snapshot skipped/failed++ in retention"
+    ],
+    "AC-M1B-05": [
+      "tests/stream-message-first-turn.test.ts: first message creates AWAITING_CONSENT returns consentPrompt without first question/Message/Response",
+      "tests/consent-policy.test.ts: fixed clauses last/precedence/template block first"
+    ],
+    "AC-M1B-06": [
+      "tests/stream-message-first-turn.test.ts: accept first question+ACTIVE+Message+AuditLog, decline CANCELLED/snapshot kept, other re-prompt",
+      "tests/m1b-artifact-retention.integration.test.ts: completeConsentGrant/declineConsent repository flow"
+    ],
+    "AC-M1B-07": [
+      "tests/m1b-stream-withdrawal.integration.test.ts: request/confirm/pending cancel/damaged snapshot blocks",
+      "tests/consent-policy.test.ts: control regexes"
+    ],
+    "AC-M1B-08": [
+      "tests/m1b-stream-withdrawal.integration.test.ts: anonymize/delete flows, file cleanup, audit rows kept, pending cancel, fail-closed snapshot"
+    ],
+    "AC-M1B-09": [
+      "tests/m1b-artifact-retention.integration.test.ts: retention all-statuses reference/invalid snapshot/audit deletion/artifact sweep",
+      "tests/artifact-storage.test.ts: canonical dir/owner/mode/exclusive write/symlink-safe cleanup",
+      "tests/artifact-registry.service.test.ts: registry row/file cleanup",
+      "tests/retention-cleanup.service.test.ts: malformed snapshot retained",
+      "tests/user-lock.test.ts: shared lock serialization",
+      "tests/m1b-artifact-retention.integration.test.ts + server tests: cron registration (existing server tests)"
+    ],
+    "AC-M1B-10": [
+      "tests/report-anonymizer.test.ts: all report free-text fields anonymized/structure preserved",
+      "tests/export-anonymizer.test.ts: recursive string-only anonymization structure/semantics preserved",
+      "tests/report.test.ts: report fallback anonymized output",
+      "tests/export-html-rendering.test.ts: PDF HTML masks invitee PII",
+      "tests/export.integration.test.ts: PDF/Excel write via artifact registry unique names",
+      "tests/admin-route-coverage.test.ts: Markdown download masks PII and rejects/selects stored report"
+    ],
+    "AC-M1B-11": [
+      "tests: full npx vitest run 251 files / 2857 passed / 4 skipped; npx tsc --noEmit; npm run lint; npm run check"
+    ]
+  },
+  "misaligned_tests": [],
+  "anti_pattern_detected": false,
+  "errors": []
+}

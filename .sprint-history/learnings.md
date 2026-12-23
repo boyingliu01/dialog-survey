@@ -138,3 +138,38 @@
 - **Context**: M1a 改动两个 `.njk` 模板，首次 push 的 Gate UI 因 hooks 目录无 `ui-detector.ts` 报 detector unavailable。将 `XP_GATE_UI_DETECTOR` 指向已安装包的 `lib/ui-detector.ts` 后，检测到 `isUiSprint: true`，要求 `.ui-gate-result.json`（commit、APPROVED、未过期）。
 - **Insight**: `xp-gate ui-review` 在提交后运行会回退扫描全部 tracked 文件，`ui_changes_detected` 不准确；应按实际 push diff 写入两个变更模板，并在浏览器工具缺失时如实标注 `browser_qa: SKIPPED`，用路由级 HTML 测试覆盖而非伪造浏览器验证。
 - **Action**: Web 模板变更时，先按真实 diff 跑 detector，再写 `.ui-gate-result.json`；不要用 `XP_GATE_SKIP_UI_GATES=1` 绕过，除非确实接受风险且填写 ≥10 字符理由。
+
+### Pattern: 未批准的 R2 设计不得偷渡进 spec/实现，必须显式记录基线收缩
+
+- **Context**: M1b R2 design review 在 5 个版本中持续追加 RuntimeLease、`publishedAt`+hardlink 崩溃协议、启动自动回填/修复 CLI、sweep CAS 等硬化项，始终未达成 3/3 APPROVED；而 R1 v15 需求已 3/3 APPROVED，且部分 R2 意见与 R1 直接冲突（非法快照 fail-closed、审计删除范围）。
+- **Insight**: 按 DR-011 以 R1 v15 为 BUILD 基线、将 R2 残余记入 decisions/phase-2 summary/design-review-r2 作为已知风险与 backlog；`specification.yaml` 同步移除 R2 项（DD-011..018 改回实际 DD-001..010）。同时确认「导出写入期 user lock」是 R1 已批准要求（准备材料时发现漏实现并补 `withLockedExport` 重查）。
+- **Action**: BUILD 前把「已批准基线版本 + 未纳入项/允许替代方案」写死进 decisions 与 spec；不把未批准设计带入测试对齐；逐条用 REQ 动词（锁/审计/文件/事务）对照实现自检。
+
+### Pattern: Gate 3 CCN 棘轮对既有函数 +1 也 BLOCK；Gate 6 分层依赖要在 commit 前检查
+
+- **Context**: M1b 提交时 `mapUpdateError` 4→5、`deliverAll` 4→5、`addMember`/`update`/`publish` 等 1→2、`saveReport` 2→3 被 pre-commit Gate 3 ratchet BLOCK；随后 repository 导入 `services/template-publish-validator` 触发 `repositories -> services` Gate 6 层违规。
+- **Insight**: 不改基线/阈值：提取 ≤5 小 helper 或查表（`UPDATE_ERROR_TABLE`、`preparedInput`、`validateExistingWrite`、`deliverPlanInterview`、`buildResendTarget`、`writeRegisteredReport`/`writeLegacyReport`）后全部 PASS；纯校验器移到 `src/utils/` 后 Gate 6 PASS。
+- **Action**: 改既有函数前查 `.ccn-baseline.json` 原值，保持原函数复杂度不增；共享纯逻辑优先放 utils；依赖方向按 `.layer-contract.yaml` 自查（tests/ 也必须按 `tests/<basename>.test.ts` 配对）。
+
+### Pattern: 新增源文件测试必须同名配对（Gate 5A）
+
+- **Context**: 新增 `artifact-registry.service.ts`、`retention-cleanup.service.ts`、`template-publish-validator.ts`、`export-anonymizer.ts`、`interview-status.ts`、`report-anonymizer.ts`、`user-lock.ts` 7 个源文件虽有 m1b-* 集成测试仍被 Gate 5A BLOCK。
+- **Insight**: Gate 5A 只认 `tests/<basename>.test.ts`（或 `tests/__tests__/` 前缀匹配）；补 7 个配对测试后通过（顺带发现 `anonymizePII` 对中文短句的既有行为并在测试里如实断言）。
+- **Action**: 新源文件提交前先建 `tests/<basename>.test.ts`；如需集成场景可额外保留命名。
+
+### Pattern: push 前 Gate UI detector 需显式传入已安装包路径（hook 旁无 detector）
+
+- **Context**: M1b 触碰两个模板 `.njk`，首次 push 报 detector unavailable exit 1；本机 detector 在 npm 全局包 `lib/ui-detector.ts`，不在 hook 目录。
+- **Insight**: 设置 `XP_GATE_UI_DETECTOR=<npm全局包>/lib/ui-detector.ts` 后 detector 输出 `isUiSprint: true` 并按真实 diff 校验 `.ui-gate-result.json`；未绕过（未用 SKIP_UI_GATES），pre-push 最终 Gate UI/T/M/MW 全 PASS。
+- **Action**: 推送含模板变更前先跑 detector 与 `xp-gate ui-review`，按实际变更文件列表写 `.ui-gate-result.json`（commit=HEAD、未过期、design_review 静态 APPROVED、browser_qa 如无浏览器工具如实 SKIP 并在 report 记录）。
+
+### Pattern: Gate 5 覆盖阈值在 commit 子集运行按 #907 跳过，push 才按 floor 判
+
+- **Context**: M1b commit 时 Gate 5 以子集运行、coverage 判 SKIP（"subset run -- global floor not checked"）；push 时 Gate T 跑全量覆盖 93.2% PASS。
+- **Insight**: 不要用 commit 子集通过误读为覆盖率达标；以 push 的 Gate T 结果为准基准。
+- **Action**: 本地验证保持 `npx vitest run` 全量 + `npm run lint/check` + `tsc --noEmit`；push 时查看 Gate T 覆盖率。
+
+### Pattern: 人工 UAT 验收要在 Phase 6 写入 emergent-issues 并列出可检查清单
+
+- **Context**: M1b 功能涉及模板编辑器、同意提示、撤回、留存清理、导出脱敏；通过 `ask_user_question` 让用户确认「验收通过，继续归档/CLOSE」后，写入 `.sprint-state/phase-outputs/emergent-issues.md` 勾选与 emergent 记录（Critical/Major 无，Minor 为既有环境项与 DR-011 backlog）。
+- **Action**: 后续 UI/合规里程碑保持清单化 UAT（每项附验收点）与选项化提问；验收后同步 `phase-6-summary.md` 与 `metrics`。

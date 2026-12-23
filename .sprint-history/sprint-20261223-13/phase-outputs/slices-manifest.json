@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "source": ".sprint-state/phase-outputs/specification.yaml",
+  "slices": [
+    {
+      "id": "slice-1",
+      "title": "Schema、状态集合、共享锁与保留前缀基础",
+      "type": "AFK",
+      "blocked_by": [],
+      "parent_story": "REQ-M1B-2",
+      "what_it_delivers": "Prisma enum/5 列/GeneratedArtifact 与 migration；core types/状态集合/analytics/plan-completion/template usage；consent-policy 归一化/校验/prompt；user-lock/retention mutex；anon:v1: 前缀 helper。",
+      "acceptance_criteria": [
+        "迁移仅新增 enum/5 列/GeneratedArtifact（无 FK、app UUID、fileName @unique、interviewId index）",
+        "active/terminal 集合、analytics 零填充、plan terminal 含新状态",
+        "consent-policy 默认值/清洗/严格 snapshot 校验/发布校验测试通过",
+        "anon:v1: 保留前缀拒绝/跳过"
+      ],
+      "effort": "M",
+      "loc_budget": 300,
+      "file_budget": 10,
+      "status": "completed"
+    },
+    {
+      "id": "slice-2",
+      "title": "模板 consent/retention 配置、编辑器与 PUBLISHED 不变量",
+      "type": "AFK",
+      "blocked_by": ["slice-1"],
+      "parent_story": "REQ-M1B-1",
+      "what_it_delivers": "TemplateContent 扩展；admin 扁平表单字段/校验/回显；template-publish-validator 接入 TemplateRepository；API/admin 错误映射；现有模板测试更新；发布不变量集成测试。",
+      "acceptance_criteria": [
+        "表单/API 字段往返、空值省略、半套输入 422 不静默丢弃",
+        "缺 consent/非法 consent/非法 retention 发布被拒绝且不改状态/内容/版本",
+        "所有 PUBLISHED 写入路径校验，历史无 consent 键 PUBLISHED 仅运行时默认、archive 可用",
+        "模板发布不变量 PGlite 集成测试与 API/UI 测试通过"
+      ],
+      "effort": "M",
+      "loc_budget": 350,
+      "file_budget": 12,
+      "status": "completed"
+    },
+    {
+      "id": "slice-3",
+      "title": "知情同意状态机、创建入口、提示与首题绑定",
+      "type": "AFK",
+      "blocked_by": ["slice-1", "slice-2"],
+      "parent_story": "REQ-M1B-2",
+      "what_it_delivers": "StreamMessageService 预检排序/撤回/同意控制；创建 AWAITING_CONSENT+snapshot；接受/拒绝/其他分支；纯首题构造+Template 捕获一致性事务；计划发送 consentPrompt；计划成员创建快照/锁；first-turn 测试重写。",
+      "acceptance_criteria": [
+        "首条消息创建 AWAITING_CONSENT 并返回 consentPrompt 无 Message/Response",
+        "同意事务写 consentAt/ACTIVE+首题 Message+AuditLog，失配回滚",
+        "拒绝 CANCELLED 保留 snapshot；其他消息重发提示；旧状态不拦截",
+        "所有创建入口快照/锁/保留前缀行为测试通过"
+      ],
+      "effort": "L",
+      "loc_budget": 450,
+      "file_budget": 15,
+      "status": "completed"
+    },
+    {
+      "id": "slice-4",
+      "title": "GeneratedArtifact 登记、symlink-safe 存储与对账",
+      "type": "AFK",
+      "blocked_by": ["slice-1"],
+      "parent_story": "REQ-M1B-4",
+      "what_it_delivers": "ArtifactStorage canonical 目录句柄/symlink-safe 直接最终文件独占写/不跟随 symlink/owner+mode+dev-ino 校验；GeneratedArtifactService 写前登记/失败 inode 对账/按访谈清理/统一 sweep/legacy 采纳；artifact 单测与 PGlite 集成。",
+      "acceptance_criteria": [
+        "应用 UUID 写前登记、唯一文件名；直接最终写 O_EXCL|O_NOFOLLOW 0600，预存 final 不覆盖/不删",
+        "失败对账仅当自有 final 清理后删行，否则保留行",
+        "legacy 严格 UUID 采纳幂等；缺失/WITHDRAWN 清理、active 只清 tmp/1h stale 行",
+        "目录权限/路径/symlink/安全名称与 PGlite 测试通过"
+      ],
+      "effort": "L",
+      "loc_budget": 400,
+      "file_budget": 10,
+      "status": "completed"
+    },
+    {
+      "id": "slice-5",
+      "title": "撤回确认/执行与审计生命周期",
+      "type": "AFK",
+      "blocked_by": ["slice-3", "slice-4"],
+      "parent_story": "REQ-M1B-3",
+      "what_it_delivers": "撤回 request/confirm 方法、目标选择、单事务 delete/anonymize、AuditLog expiry；deferred afterRelease 清理与正常/pending 文案；pending 取消/非法快照阻断；撤回集成测试。",
+      "acceptance_criteria": [
+        "request/confirm 单事务与 pending ≤1；目标 active 优先否则最近终态",
+        "anonymize 字段/保留元数据、delete 删行；撤回不删 AuditLog；expiry=90d",
+        "提交后释放用户锁→retention 互斥文件清理；失败/异常 pending 文案保留行",
+        "非法 snapshot fail closed；撤回测试通过"
+      ],
+      "effort": "L",
+      "loc_budget": 400,
+      "file_budget": 12,
+      "status": "completed"
+    },
+    {
+      "id": "slice-6",
+      "title": "留存清理、legacy 采纳、cron 与伦理文档",
+      "type": "AFK",
+      "blocked_by": ["slice-4", "slice-5"],
+      "parent_story": "REQ-M1B-4",
+      "what_it_delivers": "RetentionCleanupService 全状态判定/非法快照例外/锁顺序事务删除+关联审计/artifact sweep；server 03:00 cron；docs/ethics-and-privacy.md；PGlite 清理测试。",
+      "acceptance_criteria": [
+        "有效/null 快照全状态参考时间判定；非法非 null 快照跳过 error/failed++",
+        "过期事务删除子行+Interview+关联 AuditLog，不删 GeneratedArtifact",
+        "统一 sweep 与 legacy 采纳/失败隔离；03:00 cron 注册",
+        "docs/ethics-and-privacy.md 覆盖要求主题与残余风险"
+      ],
+      "effort": "M",
+      "loc_budget": 350,
+      "file_budget": 10,
+      "status": "completed"
+    },
+    {
+      "id": "slice-7",
+      "title": "报告/导出脱敏与文件登记集成",
+      "type": "AFK",
+      "blocked_by": ["slice-4"],
+      "parent_story": "REQ-M1B-5",
+      "what_it_delivers": "report-anonymizer/export-anonymizer；AnalysisService/report.service 全字段脱敏/返回/文件；管理详情边界；ExportService PDF/Excel 脱敏+GeneratedArtifact 登记；Markdown 下载脱敏/拒绝 WITHDRAWN；测试更新。",
+      "acceptance_criteria": [
+        "AnalysisReport 字段脱敏且只存脱敏值；Markdown 报告文件脱敏",
+        "Markdown 下载/PDF/Excel 全 DB 来源字符串脱敏且结构/语义保持",
+        "报告/重分析/导出拒绝缺失/WITHDRAWN；报告生成 user lock 内重查",
+        "系统文件登记 GeneratedArtifact 且安全写；相关测试通过"
+      ],
+      "effort": "L",
+      "loc_budget": 400,
+      "file_budget": 12,
+      "status": "completed"
+    },
+    {
+      "id": "slice-8",
+      "title": "全量回归、边界测试与文档收口",
+      "type": "AFK",
+      "blocked_by": ["slice-2", "slice-3", "slice-4", "slice-5", "slice-6", "slice-7"],
+      "parent_story": "REQ-M1B-1,REQ-M1B-2,REQ-M1B-3,REQ-M1B-4,REQ-M1B-5",
+      "what_it_delivers": "全量 vitest/tsc/lint 修复；既有/新增测试与 E2E 契约更新；lint/类型/复杂度收敛；phase-3 summary。",
+      "acceptance_criteria": [
+        "npx vitest run 全通过；tsc --noEmit；npm run lint；changed production functions CCN≤5",
+        "AC-M1B-01..11 有测试覆盖并更新旧契约测试",
+        "残余风险与基线记录于 phase-2/3 产物"
+      ],
+      "effort": "M",
+      "loc_budget": 200,
+      "file_budget": 20,
+      "status": "completed"
+    }
+  ],
+  "execution_order": ["slice-1", "slice-2", "slice-3", "slice-4", "slice-5", "slice-6", "slice-7", "slice-8"]
+}

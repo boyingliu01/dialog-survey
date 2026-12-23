@@ -1,0 +1,157 @@
+{
+  "reportVersion": "2.0",
+  "generatedAt": "2026-12-23T10:02:39Z",
+  "branch": "feat/v2.0",
+  "commit": "99645c203b66e4f397babcc3ac5fd8e716e93a55",
+  "language": "typescript",
+  "overall": {
+    "gatesPassed": 9,
+    "gatesTotal": 13,
+    "gatesSkipped": 4,
+    "gatesWarned": 0,
+    "gatesFailed": 0,
+    "failedGates": [],
+    "gatesDegraded": 0,
+    "degradedGates": [],
+    "gatesEffective": 9,
+    "effectivePassRate": 100,
+    "gatesRan": 9,
+    "scoreAllGates": 6.9,
+    "score": 10,
+    "verdict": "PARTIAL"
+  },
+  "languagesSource": "changed_files",
+  "gateTimings": {
+    "architecture-boy-scout": 642,
+    "build-integrity": 3354,
+    "code-quality": 8598,
+    "compiler-strictness": 5580,
+    "complexity": 510,
+    "duplicate-code": 646,
+    "file-hygiene": 67,
+    "iac-security": 6,
+    "mirror-parity": 8,
+    "principles": 236,
+    "probe-discipline": 5,
+    "sast-security": 1359,
+    "secret-scanning": 782,
+    "sprint-flow": 232,
+    "tests-coverage": 5088,
+    "version-consistency": 16
+  },
+  "coverageMatrix": {
+    "typescript": {
+      "gate3_complexity": "covered",
+      "gate4_principles": "covered",
+      "gate6_architecture": "unknown"
+    }
+  },
+  "coverageWarnings": [],
+  "architectureCoverage": null,
+  "gates": {
+    "gate0_version_consistency": {
+      "name": "Version Consistency",
+      "status": "PASS"
+    },
+    "gate1_static_analysis": {
+      "name": "Code Quality (Static + Lint + Shell)",
+      "status": "PASS",
+      "tool": "typescript"
+    },
+    "gate2_dup_code": {
+      "name": "Duplicate Code",
+      "status": "PASS",
+      "reason": "",
+      "metric": "similarity <= 5%"
+    },
+    "gate3_complexity": {
+      "name": "Cyclomatic Complexity",
+      "status": "PASS",
+      "reason": "",
+      "threshold": "5",
+      "blockThreshold": "5",
+      "warnings": 0
+    },
+    "gate4_principles": {
+      "name": "Clean Code + SOLID",
+      "status": "PASS",
+      "reason": "",
+      "warnings": 10
+    },
+    "gate5_tests": {
+      "name": "Tests + Coverage",
+      "status": "SKIP",
+      "reason": "coverage_deferred_to_push: the commit stage judges tests only, the coverage floor is enforced by pre-push; alignment_skipped:no_req_ids;  seg=pre:1ms,5a:14ms,5b:34ms,5c:41ms,total:5087ms",
+      "thresholds": {
+        "lines": 80,
+        "functions": null,
+        "branches": null,
+        "statements": null
+      },
+      "threshold_source": "vitest.config.ts coverage.thresholds.lines",
+      "actual": {
+        "coverage": "N/A",
+        "applies_to": "subset"
+      },
+      "failedTests": []
+    },
+    "gate6_arch_boyscout": {
+      "name": "Architecture + Boy Scout Rule",
+      "status": "SKIP",
+      "reason": "layers_checked",
+      "boyScoutPassed": 0,
+      "boyScoutBlocked": 0
+    },
+    "gate7_iac_security": {
+      "name": "IaC Security Scanning",
+      "status": "SKIP",
+      "reason": "no_iac_files_changed",
+      "scanned_files": 0,
+      "tools": "checkov, hadolint, kube-score, tflint"
+    },
+    "gate8_secret_scanning": {
+      "name": "Secret Scanning",
+      "status": "PASS",
+      "reason": "",
+      "tool": "gitleaks"
+    },
+    "gate9_build_integrity": {
+      "name": "Build Integrity",
+      "status": "PASS",
+      "tool": "tsc + npm pack + import check"
+    },
+    "gate10_sast": {
+      "name": "SAST Security Scan",
+      "status": "SKIP",
+      "reason": "semgrep_runtime_error",
+      "scanned_files": 0,
+      "path": "direct",
+      "degraded": 0,
+      "tool": "semgrep"
+    },
+    "gate11_sprint_flow": {
+      "name": "Sprint Flow Enforcement",
+      "status": "PASS",
+      "tool": "sprint-gate.sh"
+    },
+    "gate12_file_hygiene": {
+      "name": "File Hygiene Check",
+      "status": "PASS",
+      "tool": "gate-12-file-hygiene.sh",
+      "reason": ""
+    },
+    "gate12b_mirror_parity": {
+      "name": "Mirror Parity",
+      "status": "SKIP"
+    },
+    "gate12c_probe_discipline": {
+      "name": "Probe Discipline",
+      "status": "SKIP"
+    },
+    "gate13_compiler_strictness": {
+      "name": "Compiler Strictness",
+      "status": "PASS",
+      "tool": "gate-13-compiler-strictness.sh"
+    }
+  }
+}

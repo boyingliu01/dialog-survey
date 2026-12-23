@@ -1,0 +1,93 @@
+specification:
+  requirements:
+    - id: REQ-M1B-1
+      description: "模板 consent/retention 配置、编辑器与发布校验：TemplateContent 支持 consent/retention；admin 表单字段、原子校验、回显与导入导出透传；所有将模板置为或保持 PUBLISHED 的写入（publish、update、updateWithVersion、create 携带 PUBLISHED、导入）按 final content/status 校验，失败不改库；历史 PUBLISHED 且无 consent 键仅运行时默认，可 archive，任何保持 PUBLISHED 的更新必须补齐并通过。"
+      priority: high
+    - id: REQ-M1B-2
+      description: "知情同意与状态机：所有新建 Interview 路径创建 AWAITING_CONSENT+冻结 consentSnapshot/consentVersion；消息 startInterview 及计划发送返回/发送同一 consentPrompt；接受/拒绝/其他正则分支、纯首题构造+模板捕获一致性事务、AuditLog；快照逐次校验、非 null 非法 fail closed；旧活跃行旧流程；anon:v1: 保留前缀入口拒绝/跳过。"
+      priority: critical
+    - id: REQ-M1B-3
+      description: "撤回与审计生命周期：预检顺序（pending 取消→注册→撤回→评分→同意）；request/confirm 目标与事务；delete/anonymize 字段边界；撤回事务永不删 AuditLog，审计行 expiresAt=事件+90d，delete-policy 由通用过期清理，anonymize 由留存删行或通用过期清理先到；提交后释放用户锁→retention 互斥清理文件，正常/pending 文案与异常保留行。"
+      priority: critical
+    - id: REQ-M1B-4
+      description: "留存清理、文件安全与文档：cleanupExpired 全状态按 withdrawnAt??completedAt??createdAt 与快照/legacy 天数判定，非法非 null 快照显式跳过 error/failed++；过期事务删除子行+Interview+关联 AuditLog；GeneratedArtifact 写前登记+应用 UUID+唯一文件名；canonical REPORTS_DIR 目录句柄直接 O_EXCL|O_NOFOLLOW 独占写（不覆盖/不删预存 final），失败按打开 fd inode 对账；严格 UUID legacy 采纳；统一 sweep、1h stale、daily 03:00 cron；docs/ethics-and-privacy.md。"
+      priority: critical
+    - id: REQ-M1B-5
+      description: "报告/导出脱敏：AnalysisReport 所有自由文本字段落库/返回/Markdown 前脱敏并只存脱敏值；管理详情保留原文对话但报告区读脱敏存储；Markdown 下载/PDF/Excel 对所有 DB 来源字符串生成时递归脱敏且保留结构/非 PII 文本；报告/重分析/导出拒绝缺失/WITHDRAWN，报告生成在 user lock 内重查；系统 REPORTS_DIR 文件经 GeneratedArtifact/ArtifactStorage。"
+      priority: critical
+  acceptance_criteria:
+    - id: AC-M1B-01
+      requirement: REQ-M1B-2,REQ-M1B-3
+      criteria: "迁移只新增 AWAITING_CONSENT/WITHDRAWN enum、5 个可空列（含 consentSnapshot）与 GeneratedArtifact（app UUID id、fileName @unique、kind、createdAt、interviewId 索引，无 FK）；状态集合/analytics/plan terminal 同步；所有新 Interview 来源为 AWAITING_CONSENT；startInterview/计划发送为 consentPrompt；anon:v1: 前缀入口拒绝/跳过；匿名 userId 为独立随机 UUID。"
+      test_type: [unit, integration]
+    - id: AC-M1B-02
+      requirement: REQ-M1B-1
+      criteria: "模板/表单 consent/retention 字段往返、空值省略、半套 admin 表单 422 且不静默丢字段；编辑页回显。"
+      test_type: [unit, integration]
+    - id: AC-M1B-03
+      requirement: REQ-M1B-1
+      criteria: "发布校验按指定 code/文案拒绝缺 consent、非法 consent/version/text/retention/contact；失败保持 status/content/version；合法发布成功；对已 PUBLISHED 的任何更新或非法草稿置 PUBLISHED 被拒；历史无 consent 键 PUBLISHED 可 archive 但不可无 consent 更新；consent 键存在但非法不豁免。"
+      test_type: [unit, integration]
+    - id: AC-M1B-04
+      requirement: REQ-M1B-1,REQ-M1B-2
+      criteria: "模板/缺省配置回退默认文案/版本1/90天/delete/联系人；旧活跃访谈不拦截；AWAITING_CONSENT 创建写入快照/版本；篡改 snapshot 任一字段非 null 非法 fail closed（提示/同意/撤回失败不改数据，留存跳过 error/failed++ 不删除/不静默回退），仅 null legacy 回退。"
+      test_type: [unit, integration]
+    - id: AC-M1B-05
+      requirement: REQ-M1B-2
+      criteria: "无活跃无冷却首条消息创建 AWAITING_CONSENT 并返回含模板补充说明块+末尾系统固定条款/优先级声明的 consentPrompt，无首题/无 Message/Response；冲突/保留标记清洗/拒绝；冷却返回既有结果不创建。"
+      test_type: [unit, integration]
+    - id: AC-M1B-06
+      requirement: REQ-M1B-2
+      criteria: "AWAITING_CONSENT 接受正则先纯生成首题再单事务 consentAt/ACTIVE/首题 Message/AuditLog CONSENT_GRANTED，一致捕获模板否则回滚失败；发送失败不回滚可重发；拒绝 CANCELLED 保留 snapshot；其他消息重发提示无 DB 变化；等待中纯数字不评分。"
+      test_type: [unit, integration]
+    - id: AC-M1B-07
+      requirement: REQ-M1B-3
+      criteria: "pending 取消优先于注册/撤回；确认无 pending/请求无目标固定文案；请求 active 优先否则最近 COMPLETED/INTERRUPTED/CANCELLED 排除 WITHDRAWN；单事务清空/设置 pending≤1；控制消息不写 Message/Response。"
+      test_type: [unit, integration]
+    - id: AC-M1B-08
+      requirement: REQ-M1B-3
+      criteria: "撤回确认事务 delete/anonymize 明确字段；撤回永不删 AuditLog；关联审计行归属留存删行事务或通用 expiresAt；提交后释放用户锁→retention 互斥文件清理，全成功正常文案，失败/异常保留行返回 pending；非法快照 fail closed；撤回后消息/冷却按剩余 COMPLETED。"
+      test_type: [unit, integration]
+    - id: AC-M1B-09
+      requirement: REQ-M1B-4
+      criteria: "留存全状态参考时间与天数；非法快照跳过 error/failed++；过期事务删除子行+Interview+关联 AuditLog；GeneratedArtifact 写前登记/直接独占写/不覆盖预存 final/失败 inode 对账/缺失(WITHDRAWN)清理/active 只清 tmp及 1h stale；严格 legacy 采纳幂等不留缺失行；cron 03:00；docs/ethics-and-privacy.md；锁顺序 retention→user；创建入口锁与并发唯一。"
+      test_type: [unit, integration]
+    - id: AC-M1B-10
+      requirement: REQ-M1B-5
+      criteria: "AnalysisReport 全部字段脱敏并只存脱敏值，管理详情原文/报告区脱敏存储；Markdown 下载/PDF/Excel 全 DB 来源字符串递归脱敏且专有结构/非 PII 文本保持；报告/重分析/导出拒绝缺失/WITHDRAWN，报告/重分析/写入导出在 sharedUserLock 内重查；系统报告/导出文件登记 GeneratedArtifact 且安全写入；旧报告/文件残留按文档运维说明。"
+      test_type: [unit, integration]
+    - id: AC-M1B-11
+      requirement: REQ-M1B-1,REQ-M1B-2,REQ-M1B-3,REQ-M1B-4,REQ-M1B-5
+      criteria: "全量 npx vitest run、npx tsc --noEmit、npm run lint 通过；既有测试按新契约更新。"
+      test_type: [unit, integration]
+  design_decisions:
+    - id: DD-001
+      title: "加法迁移与状态集合"
+      decision: "仅新增 enum 值、5 可空列与 GeneratedArtifact（无 FK、app UUID）；active/terminal/analytics/plan terminal 显式更新。"
+    - id: DD-002
+      title: "consent-policy 单一事实源"
+      decision: "consent-policy 归一化/清洗/snapshot 构建与严格校验/legacy 解析/固定提示/发布校验；非 null 坏快照 fail closed。"
+    - id: DD-003
+      title: "PUBLISHED 写入不变量"
+      decision: "template-publish-validator 在所有置/保持 PUBLISHED 的仓库写入前校验目标内容；失败抛错不改库；历史豁免仅运行时默认，archive 可用，保持 PUBLISHED 需补齐。"
+    - id: DD-004
+      title: "共享锁、创建 helper 与保留前缀"
+      decision: "sharedUserLock 序列消息/撤回清理/创建/报告/留存；所有创建与计划成员创建在 user lock 内；reserved anon:v1: 拒绝/跳过。"
+    - id: DD-005
+      title: "同意流与首题绑定"
+      decision: "接受前捕获 Template 版本/内容/状态调纯 buildFirstQuestionMessageFromCapture；单事务重读校验一致后 consentAt/ACTIVE+首题 Message+AuditLog，失配回滚；拒绝/其他/旧活跃分支明确。"
+    - id: DD-006
+      title: "撤回与审计生命周期"
+      decision: "request/confirm 单事务与目标选择；anonymize 保留假名化行并清内容/字段；撤回永不删 AuditLog；CONSENT_GRANTED/INTERVIEW_WITHDRAWN expiresAt=now+90d；普通清理与留存边界明确；deferred afterRelease 清理与异常 pending 文案。"
+    - id: DD-007
+      title: "Artifact 安全写与所有权"
+      decision: "GeneratedArtifact 写前登记+app UUID+唯一文件名；ReportsDirectory canonical 句柄+owner/mode/dev-ino 校验；直接最终文件 O_EXCL|O_NOFOLLOW 0600 独占写，预存 final 不覆盖/不删；失败按打开 fd inode 对账，仅有文件缺失才删行；legacy 严格 UUID 采纳；统一 sweep 与 active tmp/stale 规则。"
+    - id: DD-008
+      title: "留存清理与文档"
+      decision: "cleanupExpired retention mutex 内 legacy 采纳→全状态过期判定（非法快照例外）→锁顺序 retention→user 事务删除子行/Interview/关联 AuditLog→统一 artifact sweep；daily 03:00 cron；docs/ethics-and-privacy.md 含残余风险与运维说明。"
+    - id: DD-009
+      title: "脱敏边界与文件登记"
+      decision: "AnalysisReport 全字段落库前脱敏；Markdown/PDF/Excel 导出递归替换 DB 字符串值保持结构/非 PII；管理详情报告读脱敏存储；AnalysisService 在 sharedUserLock 内重查；ExportService 拒绝 WITHDRAWN/缺失并登记生成文件。"
+    - id: DD-010
+      title: "R2 残余项的明确收缩"
+      decision: "按 DR-011，未纳入：DB leader lease fencing、publishedAt 硬链接崩溃协议、自动修复非法快照/旧报告回填。报告/重分析/PDF/Excel 写文件均 sharedUserLock 内重查存在非 WITHDRAWN；导出仍通过 GeneratedArtifact 登记安全写。部署假设单实例；残余项记录于 phase-2 summary/design-review-r2。"

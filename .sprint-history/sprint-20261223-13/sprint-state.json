@@ -1,0 +1,75 @@
+{
+  "_schema_version": 1,
+  "evidence_schema_version": 2,
+  "id": "sprint-20261223-13",
+  "task_description": "M1b（M1 Sprint 2/2）伦理合规：#291 知情同意/可撤回/留存清理/默认脱敏/模板发布校验",
+  "phase": 6,
+  "status": "completed",
+  "started_at": "2026-12-23T05:40:35.122Z",
+  "phase_history": [
+    {
+      "phase": 1,
+      "name": "PREP",
+      "status": "completed",
+      "started_at": "2026-12-23T05:40:35.122Z",
+      "completed_at": "2026-12-23T08:08:27.346Z",
+      "duration_seconds": 8872
+    },
+    {
+      "phase": 2,
+      "phase_name": "DESIGN",
+      "status": "completed",
+      "started_at": "2026-12-23T08:08:27.619Z",
+      "completed_at": "2026-12-23T08:46:44.019Z",
+      "duration_seconds": 2296
+    },
+    {
+      "phase": 3,
+      "phase_name": "BUILD",
+      "status": "completed",
+      "started_at": "2026-12-23T08:46:44.360Z",
+      "completed_at": "2026-12-23T09:55:31.473Z",
+      "duration_seconds": 4127
+    },
+    {
+      "phase": 4,
+      "phase_name": "VERIFY",
+      "status": "completed",
+      "started_at": "2026-12-23T09:55:31.742Z",
+      "completed_at": "2026-12-23T10:13:23.313Z",
+      "duration_seconds": 1072
+    },
+    {
+      "phase": 5,
+      "phase_name": "SHIP",
+      "status": "completed",
+      "started_at": "2026-12-23T10:13:31.067Z",
+      "completed_at": "2026-12-23T14:53:35.633Z",
+      "duration_seconds": 16805
+    },
+    {
+      "phase": 6,
+      "phase_name": "CLOSE",
+      "status": "completed",
+      "started_at": "2026-12-23T14:53:40.973Z",
+      "completed_at": "2026-12-23T16:22:43.475Z",
+      "duration_seconds": 5343
+    }
+  ],
+  "isolation": {
+    "worktree_path": "/home/bull/projects/dialog-survey/.agents/worktrees/dsh-34b7303e-8fb5",
+    "branch": "feat/v2.0"
+  },
+  "outputs": {
+    "issues": "#291"
+  },
+  "metrics": {
+    "completed_at": "2026-12-23T16:22:43Z",
+    "total_sprint_commits": 1,
+    "fix_sprint_commits": 0,
+    "rework_rate": 0,
+    "merge_base_sha": "4b6fbc929ed1564c7e5976ed242840f8e1e302ab",
+    "shipped_branch": "feat/v2.0",
+    "shipped_commit": "a5b10107c0dc54e16ebe42c83bf65e613d884dbd"
+  }
+}
