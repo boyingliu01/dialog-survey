@@ -447,15 +447,14 @@ describe('Workflow: Interview Analysis', () => {
       });
       expect(addMemberRes.statusCode).toBe(200);
 
-      // 4. Simulate interview execution: create COMPLETED interview with messages
-      const interview = await prisma.interview.create({
-        data: {
-          userId: 'wf-user-analysis',
-          templateId: s2.templateId,
-          planId: s2.planId,
-          status: 'COMPLETED',
-          completedAt: new Date(),
-        },
+      // 4. Simulate interview execution: mark the member's interview COMPLETED
+      const createdInterview = await prisma.interview.findFirst({
+        where: { userId: 'wf-user-analysis', planId: s2.planId },
+      });
+      if (!createdInterview) throw new Error('addMember did not create an interview');
+      const interview = await prisma.interview.update({
+        where: { id: createdInterview.id },
+        data: { status: 'COMPLETED', completedAt: new Date() },
       });
       s2.interviewId = interview.id;
 

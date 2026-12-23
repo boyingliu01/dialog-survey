@@ -57,6 +57,7 @@ model Interview {
   template     Template        @relation(fields: [templateId], references: [id])
   reports      AnalysisReport[]
 
+  @@unique([planId, userId])
   @@index([userId])
   @@index([status])
   @@index([planId])

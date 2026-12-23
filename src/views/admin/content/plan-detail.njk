@@ -238,6 +238,11 @@
         @click="showImport = true; importStatus = ''; importFile = null; importResults = null; importConfirmed = false"
         class="inline-flex items-center px-3 py-1.5 text-xs font-medium text-white bg-violet-600 rounded-md hover:bg-violet-700"
       >CSV 导入</button>
+      <button
+        type="button"
+        @click="$dispatch('open-dt')"
+        class="inline-flex items-center px-3 py-1.5 text-xs font-medium text-white bg-sky-600 rounded-md hover:bg-sky-700"
+      >从钉钉选择</button>
     </div>
 
     <!-- CSV Import Modal -->
@@ -368,6 +373,229 @@
         </div>
       </div>
     </template>
+
+    <!-- DingTalk Picker Modal -->
+    <div
+      x-data="{
+        show: false, tab: 'org', error: '', loading: false,
+        selected: [],
+        deptStack: [{ id: 1, name: '根部门' }], depts: [], deptUsers: [], deptTruncated: false,
+        groups: [], groupsError: '', groupIdInput: '', activeGroupId: '', groupUsers: [], groupTruncated: false,
+        searchQuery: '', searchResults: [],
+        preview: null, previewToken: '', previewChecked: [], committing: false,
+        statusText(s) { return { ok: '可导入', ambiguous: '重名需选择', not_found: '未找到', not_configured: '钉钉未配置', permission_denied: '缺少权限', too_many_results: '结果过多', upstream_error: '钉钉接口错误', truncated: '已截断' }[s] || s; },
+        async api(url, options) { const res = await fetch(url, options); const data = await res.json().catch(() => ({})); if (!res.ok) throw new Error(data.error || ('请求失败 ' + res.status)); return data; },
+        open() { this.show = true; this.error = ''; if (!this.depts.length && !this.loading) { this.deptStack = [{ id: 1, name: '根部门' }]; this.loadDept(1); } },
+        setTab(t) { this.tab = t; this.error = ''; if (t === 'groups' && !this.groups.length && !this.groupsError) this.loadGroups(); },
+        async loadDept(id) {
+          this.loading = true; this.error = '';
+          try {
+            const [sub, users] = await Promise.all([
+              this.api('/api/dingtalk/departments?parentId=' + id),
+              this.api('/api/dingtalk/departments/' + id + '/users'),
+            ]);
+            this.depts = sub.departments || []; this.deptUsers = users.users || []; this.deptTruncated = !!users.truncated;
+          } catch (e) { this.error = e.message; this.depts = []; this.deptUsers = []; }
+          finally { this.loading = false; }
+        },
+        enterDept(d) { this.deptStack.push(d); this.loadDept(d.id); },
+        backDept() { if (this.deptStack.length > 1) { this.deptStack.pop(); this.loadDept(this.deptStack[this.deptStack.length - 1].id); } },
+        async loadGroups() {
+          this.loading = true; this.error = ''; this.groupsError = '';
+          try { const data = await this.api('/api/dingtalk/groups'); this.groups = data.groups || []; }
+          catch (e) { this.groups = []; this.groupsError = e.message; }
+          finally { this.loading = false; }
+        },
+        async loadGroupMembers(id) {
+          const groupId = (id || '').trim(); if (!groupId) { this.error = '请输入群 ID'; return; }
+          this.loading = true; this.error = '';
+          try {
+            const data = await this.api('/api/dingtalk/groups/' + encodeURIComponent(groupId) + '/members');
+            this.groupUsers = data.users || []; this.groupTruncated = !!data.truncated; this.activeGroupId = groupId;
+          } catch (e) { this.error = e.message; this.groupUsers = []; }
+          finally { this.loading = false; }
+        },
+        async searchUsers() {
+          const q = this.searchQuery.trim(); if (!q) { this.error = '请输入姓名'; return; }
+          this.loading = true; this.error = '';
+          try { const data = await this.api('/api/dingtalk/users/search?q=' + encodeURIComponent(q)); this.searchResults = data.users || []; }
+          catch (e) { this.error = e.message; this.searchResults = []; }
+          finally { this.loading = false; }
+        },
+        isSelected(u) { return this.selected.some(x => x.userId === u.userId); },
+        toggle(u) { const i = this.selected.findIndex(x => x.userId === u.userId); if (i >= 0) this.selected.splice(i, 1); else this.selected.push({ userId: u.userId, name: u.name || '' }); },
+        removeSelected(id) { this.selected = this.selected.filter(x => x.userId !== id); },
+        togglePreview(id) { const i = this.previewChecked.indexOf(id); if (i >= 0) this.previewChecked.splice(i, 1); else this.previewChecked.push(id); },
+        async resolve() {
+          if (!this.selected.length) { this.error = '请先选择受访者'; return; }
+          this.loading = true; this.error = ''; this.preview = null; this.previewToken = '';
+          try {
+            const data = await this.api('/api/plans/{{ plan.id }}/respondents/resolve', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-csrf-token': adminCsrfToken() },
+              body: JSON.stringify({ userIds: this.selected.map(u => u.userId) }),
+            });
+            this.preview = data; this.previewToken = data.previewToken || '';
+            this.previewChecked = (data.results || []).filter(row => row.status === 'ok').map(row => row.userId);
+          } catch (e) { this.error = e.message; }
+          finally { this.loading = false; }
+        },
+        async commit() {
+          if (!this.previewToken) { this.error = '请先解析预览'; return; }
+          if (!this.previewChecked.length) { this.error = '请至少勾选一个可导入成员'; return; }
+          this.committing = true; this.error = '';
+          try {
+            await this.api('/api/plans/{{ plan.id }}/respondents/commit', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-csrf-token': adminCsrfToken() },
+              body: JSON.stringify({ previewToken: this.previewToken, userIds: this.previewChecked }),
+            });
+            location.reload();
+          } catch (e) { this.error = e.message; this.committing = false; }
+        },
+      }"
+      @open-dt.window="open()"
+      x-show="show"
+      x-cloak
+      class="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+      @click.self="show = false"
+    >
+      <div class="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 p-6 max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-lg font-medium text-gray-900">从钉钉选择受访者</h3>
+          <button type="button" @click="show = false" class="text-gray-400 hover:text-gray-600">✕</button>
+        </div>
+        <div class="flex gap-2 border-b mb-3 text-sm">
+          <button type="button" @click="setTab('org')" :class="tab === 'org' ? 'border-b-2 border-sky-600 text-sky-700' : 'text-gray-600'" class="px-3 py-1.5">组织架构</button>
+          <button type="button" @click="setTab('groups')" :class="tab === 'groups' ? 'border-b-2 border-sky-600 text-sky-700' : 'text-gray-600'" class="px-3 py-1.5">钉钉群</button>
+          <button type="button" @click="setTab('search')" :class="tab === 'search' ? 'border-b-2 border-sky-600 text-sky-700' : 'text-gray-600'" class="px-3 py-1.5">姓名搜索</button>
+        </div>
+        <div x-show="error" class="mb-3 text-sm text-red-600" x-text="error"></div>
+        <div x-show="loading" class="mb-3 text-sm text-gray-500">加载中…</div>
+
+        <!-- Org tab -->
+        <div x-show="tab === 'org'" class="grid grid-cols-2 gap-4">
+          <div>
+            <div class="flex items-center gap-2 mb-2 text-xs text-gray-500">
+              <button type="button" x-show="deptStack.length > 1" @click="backDept()" class="text-sky-600 hover:underline">← 返回上级</button>
+              <span x-text="deptStack.map(d => d.name).join(' / ')"></span>
+            </div>
+            <div class="border rounded max-h-64 overflow-y-auto">
+              <template x-for="d in depts" :key="d.id">
+                <button type="button" @click="enterDept(d)" class="block w-full text-left px-3 py-1.5 text-sm hover:bg-gray-50 border-b last:border-b-0" x-text="'📁 ' + d.name"></button>
+              </template>
+              <div x-show="!depts.length" class="p-3 text-xs text-gray-400">没有子部门</div>
+            </div>
+          </div>
+          <div>
+            <div class="text-xs text-gray-500 mb-2">部门成员 <span x-show="deptTruncated" class="text-amber-600">（已截断，请缩小部门范围）</span></div>
+            <div class="border rounded max-h-64 overflow-y-auto">
+              <template x-for="u in deptUsers" :key="u.userId">
+                <label class="flex items-center gap-2 px-3 py-1.5 text-sm border-b last:border-b-0">
+                  <input type="checkbox" :checked="isSelected(u)" @change="toggle(u)" />
+                  <span x-text="u.name + (u.phoneMasked ? '（' + u.phoneMasked + '）' : '')"></span>
+                </label>
+              </template>
+              <div x-show="!deptUsers.length" class="p-3 text-xs text-gray-400">暂无成员</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group tab -->
+        <div x-show="tab === 'groups'" class="grid grid-cols-2 gap-4">
+          <div>
+            <div x-show="groupsError" class="text-xs text-amber-600 mb-2" x-text="groupsError"></div>
+            <div class="flex gap-2 mb-2">
+              <input x-model="groupIdInput" type="text" placeholder="输入群 ID" class="flex-1 border rounded px-2 py-1 text-sm" />
+              <button type="button" @click="loadGroupMembers(groupIdInput)" class="px-3 py-1 text-xs text-white bg-sky-600 rounded">加载成员</button>
+            </div>
+            <div class="border rounded max-h-64 overflow-y-auto">
+              <template x-for="g in groups" :key="g.id">
+                <button type="button" @click="loadGroupMembers(g.id); groupIdInput = g.id" class="block w-full text-left px-3 py-1.5 text-sm hover:bg-gray-50 border-b last:border-b-0" x-text="g.name || g.id"></button>
+              </template>
+              <div x-show="!groups.length" class="p-3 text-xs text-gray-400">暂无群列表，可手输群 ID</div>
+            </div>
+          </div>
+          <div>
+            <div class="text-xs text-gray-500 mb-2">群成员 <span x-show="groupTruncated" class="text-amber-600">（已截断，请缩小范围）</span></div>
+            <div class="border rounded max-h-64 overflow-y-auto">
+              <template x-for="u in groupUsers" :key="u.userId">
+                <label class="flex items-center gap-2 px-3 py-1.5 text-sm border-b last:border-b-0">
+                  <input type="checkbox" :checked="isSelected(u)" @change="toggle(u)" />
+                  <span x-text="u.name + (u.phoneMasked ? '（' + u.phoneMasked + '）' : '')"></span>
+                </label>
+              </template>
+              <div x-show="!groupUsers.length" class="p-3 text-xs text-gray-400">暂无成员</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Search tab -->
+        <div x-show="tab === 'search'">
+          <div class="flex gap-2 mb-2">
+            <input x-model="searchQuery" type="text" placeholder="输入姓名" class="flex-1 border rounded px-2 py-1 text-sm" @keydown.enter="searchUsers()" />
+            <button type="button" @click="searchUsers()" class="px-3 py-1 text-xs text-white bg-sky-600 rounded">搜索</button>
+          </div>
+          <div class="border rounded max-h-64 overflow-y-auto">
+            <template x-for="u in searchResults" :key="u.userId">
+              <label class="flex items-center gap-2 px-3 py-1.5 text-sm border-b last:border-b-0">
+                <input type="checkbox" :checked="isSelected(u)" @change="toggle(u)" />
+                <span x-text="u.name + (u.phoneMasked ? '（' + u.phoneMasked + '）' : '') + ' - ' + u.userId"></span>
+              </label>
+            </template>
+            <div x-show="!searchResults.length" class="p-3 text-xs text-gray-400">输入姓名搜索</div>
+          </div>
+        </div>
+
+        <div class="mt-4 border-t pt-3">
+          <div class="text-sm text-gray-700 mb-2">已选 <span x-text="selected.length"></span> 人
+            <template x-for="u in selected" :key="u.userId">
+              <span class="inline-flex items-center gap-1 ml-2 px-2 py-0.5 bg-gray-100 rounded text-xs">
+                <span x-text="u.name || u.userId"></span>
+                <button type="button" @click="removeSelected(u.userId)" class="text-red-500">×</button>
+              </span>
+            </template>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" @click="resolve()" :disabled="loading || !selected.length" class="px-3 py-1.5 text-xs font-medium text-white bg-sky-600 rounded disabled:opacity-50">解析并预览</button>
+            <button type="button" @click="show = false" class="px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 rounded">关闭</button>
+          </div>
+        </div>
+
+        <template x-if="preview">
+          <div class="mt-4 border-t pt-3">
+            <div class="text-sm mb-2">
+              共 <span x-text="preview.total"></span> 行，可导入 <span class="text-emerald-600" x-text="preview.ok"></span> 行，需处理 <span class="text-red-600" x-text="preview.failed"></span> 行
+              <span x-show="preview.truncated || preview.timedOut || preview.limited" class="text-amber-600 ml-2">结果不完整（截断/超时/超限），请缩小范围重新解析</span>
+            </div>
+            <div class="border rounded max-h-56 overflow-y-auto">
+              <template x-for="r in preview.results" :key="r.rowIndex">
+                <div class="px-3 py-1.5 text-xs border-b last:border-b-0">
+                  <div class="flex items-center gap-2">
+                    <input x-show="r.status === 'ok'" type="checkbox" :checked="previewChecked.includes(r.userId)" @change="togglePreview(r.userId)" />
+                    <span x-text="r.input"></span>
+                    <span :class="r.status === 'ok' ? 'text-emerald-600' : 'text-red-600'" x-text="statusText(r.status)"></span>
+                    <span class="text-gray-500" x-text="r.message"></span>
+                    <button type="button" x-show="r.status === 'ambiguous'" @click="tab = 'search'; searchQuery = r.input; searchUsers();" class="text-sky-600 hover:underline">用姓名搜索定位</button>
+                    <button type="button" x-show="r.status !== 'ok' && r.status !== 'ambiguous'" @click="resolve()" class="text-sky-600 hover:underline">重试解析</button>
+                  </div>
+                  <template x-if="r.candidates && r.candidates.length">
+                    <div class="mt-1 ml-5 text-gray-500">
+                      <template x-for="c in r.candidates" :key="c.userId">
+                        <div x-text="c.name + (c.phoneMasked ? '（' + c.phoneMasked + '）' : '') + ' - ' + c.userId"></div>
+                      </template>
+                    </div>
+                  </template>
+                </div>
+              </template>
+            </div>
+            <div class="mt-3 flex gap-2">
+              <button type="button" @click="commit()" :disabled="committing || !previewToken || !previewChecked.length" class="px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded disabled:opacity-50">确认导入</button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
 
     <div x-show="showAdd" x-cloak class="mb-3 p-3 border rounded bg-gray-50 flex gap-2 items-start" @click.away="showAdd = false; newUserId = ''; newPhone = ''; newName = ''">
       <div class="flex-1">
